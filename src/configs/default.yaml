@@ -167,6 +167,15 @@ loss:
   lambda_dino: 1.0           # EXPERIMENT
   lambda_distance: 0.5       # EXPERIMENT
   lambda_change: 0.5         # EXPERIMENT
+  # How the lambdas are applied (head2_archi.md section 7: a coefficient alone does not
+  # establish a head's influence; compare gradient norms at the shared backbone).
+  #   fixed:     L = sum(lambda_k * L_k). Runs 1-3. With 0.5, Head 2's gradient was
+  #              starved (weighted loss ~0.008 vs DINO ~3.7) and it stayed a constant guess.
+  #   grad_norm: lambda_k = head k's gradient size at the shared TET final norm RELATIVE
+  #              TO DINO's; the loss weight is rescaled every step to hold that ratio.
+  balance: grad_norm         # EXPERIMENT: fixed | grad_norm
+  balance_ema: 0.9           # smoothing of the measured gradient norms
+  balance_max_weight: 50.0   # cap on any rescaled weight (a huge weight collapsed Run 1)
 
 train:
   batch_size: 2

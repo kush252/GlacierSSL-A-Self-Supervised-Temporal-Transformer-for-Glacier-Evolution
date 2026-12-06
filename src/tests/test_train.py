@@ -142,3 +142,36 @@ def test_frozen_prototypes_do_not_move_then_resume(tmp_path):
     before_p = proto.clone()
     trainer.train_step(_synthetic_batch(cfg), step=2, total_steps=8)
     assert not torch.allclose(before_p, proto), "prototypes must train once unfrozen"
+
+
+def test_grad_norm_balance_equalises_shared_gradients(tmp_path):
+    """loss.balance=grad_norm: after rescaling, each head's gradient at the shared TET
+    final norm is lambda_k times DINO's (head2_archi.md section 7)."""
+    cfg = small_config(loss={"balance": "grad_norm", "balance_ema": 0.0})
+    trainer = SSLTrainer(cfg, output_dir=tmp_path, device="cpu")
+    logs = trainer.train_step(_synthetic_batch(cfg), step=0, total_steps=4)
+
+    g = {k: logs[f"gnorm_shared_{k}"] for k in ("dino", "distance", "change")}
+    assert all(v > 0 for v in g.values())
+    for name, lam_key, w_key in (("distance", "lambda_distance", "w_distance"),
+                                 ("change", "lambda_change", "w_change")):
+        lam = float(cfg.loss[lam_key])
+        expected = min(lam * g["dino"] / g[name], trainer.balance_max_weight)
+        assert abs(logs[w_key] - expected) < 1e-6 * max(1.0, expected)
+        # the weighted head pushes the shared layer with lambda x DINO's force
+        if expected < trainer.balance_max_weight:
+            assert abs(logs[w_key] * g[name] - lam * g["dino"]) < 1e-5 * g["dino"] + 1e-12
+    assert torch.isfinite(torch.tensor(logs["loss_total"]))
+
+
+def test_fixed_balance_uses_lambdas_and_logs_constant_baseline(tmp_path):
+    cfg = small_config(loss={"balance": "fixed"})
+    trainer = SSLTrainer(cfg, output_dir=tmp_path, device="cpu")
+    logs = trainer.train_step(_synthetic_batch(cfg), step=0, total_steps=4)
+    expected = (float(cfg.loss.lambda_dino) * logs["loss_dino"]
+                + float(cfg.loss.lambda_distance) * logs["loss_distance"]
+                + float(cfg.loss.lambda_change) * logs["loss_change"])
+    assert abs(logs["loss_total"] - expected) < 1e-4
+    assert "w_distance" not in logs
+    # constant-guess baseline for Head 2 is logged next to its loss
+    assert logs["loss_distance_const"] >= 0 and logs["mae_years_const"] >= 0

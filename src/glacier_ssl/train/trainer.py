@@ -7,7 +7,9 @@ Wires the three student-side objectives into the shared backbone and the EMA tea
 * Head 2 (distance): student backbone on the base view -> timestamp_out -> sampled pairs.
 * Head 3 (change): student backbone on each interval's two augmented views -> regional_out.
 
-L_total = λ_dino·L_DINO + λ_distance·L_distance + λ_change·L_change (coefficients in config).
+L_total = λ_dino·L_DINO + w_distance·L_distance + w_change·L_change. With
+``loss.balance: fixed`` w = λ; with ``grad_norm`` w is rescaled each step so each head's
+gradient at the shared TET final norm is λ times DINO's (see _loss_weights).
 Each loss, gradient norm to the backbone, and valid-sample counts are logged separately
 (a coefficient is not influence). Teacher = EMA only; all student paths backprop into the
 shared ViT+HPE+TET.
@@ -120,6 +122,24 @@ class SSLTrainer:
         self.lambda_dino = float(config.loss.lambda_dino)
         self.lambda_distance = float(config.loss.lambda_distance)
         self.lambda_change = float(config.loss.lambda_change)
+        # Loss balancing (head2_archi.md section 7: "a coefficient alone does not
+        # establish how much influence a head has"). "fixed" multiplies each loss by its
+        # lambda (original behaviour). "grad_norm" reads each lambda as the head's target
+        # gradient size RELATIVE TO DINO at the last shared layer (TET final norm), and
+        # rescales the loss each step so that ratio holds. Run 3 showed why: with fixed
+        # 0.5, Head 2's weighted loss was ~0.008 against DINO's ~3.7 and it never left a
+        # constant guess; a large fixed lambda (Run 1, 20) instead collapsed DINO.
+        self.balance = str(config.get("loss.balance", "fixed"))
+        if self.balance not in ("fixed", "grad_norm"):
+            raise ValueError(f"loss.balance must be fixed|grad_norm, got {self.balance!r}")
+        self.balance_ema = float(config.get("loss.balance_ema", 0.9))
+        self.balance_max_weight = float(config.get("loss.balance_max_weight", 50.0))
+        self._shared_params = list(self.student.tet.norm.parameters())
+        self._gnorm_ema = {}                 # head -> EMA of ||dL_head/d shared||
+        # Head 2 constant-guess baseline: the best single prediction (running mean of the
+        # log1p targets) scored with the same loss. Head 2 must beat it to be learning.
+        self._h2_const = None
+        self._h2_ema = {}                    # smoothed loss / const for the log line
         self.n_global = int(config.head1.num_global_teacher)
         # Temporal firewall: heads whose target is a temporal quantity read a time-blind
         # TET pass, so the answer is not handed to them through the elapsed-time/season
@@ -209,7 +229,28 @@ class SSLTrainer:
         pred = self.head2(zi, zj)
         loss, m = self.head2.compute_loss(pred, target)
         m["n_pairs"] = len(pairs)
+        m.update(self._distance_constant_baseline(target))
         return loss, m
+
+    @torch.no_grad()
+    def _distance_constant_baseline(self, target: torch.Tensor) -> dict:
+        """Score a constant prediction (running mean of log1p targets, updated AFTER
+        scoring, so apart from the very first batch it never sees the batch it scores)
+        with Head 2's own loss."""
+        yt = torch.log1p(target.float())
+        if self._h2_const is None:
+            self._h2_const = float(yt.mean())
+        const = torch.full_like(yt, self._h2_const)
+        kind = self.head2.loss_kind
+        if kind == "mae":
+            c_loss = (const - yt).abs().mean()
+        elif kind == "mse":
+            c_loss = ((const - yt) ** 2).mean()
+        else:
+            c_loss = torch.nn.functional.smooth_l1_loss(const, yt)
+        c_mae = (torch.expm1(const) - target.float()).abs().mean()
+        self._h2_const = 0.99 * self._h2_const + 0.01 * float(yt.mean())
+        return {"loss_distance_const": float(c_loss), "mae_years_const": float(c_mae)}
 
     def _change_loss(self, batch):
         intervals = batch.get("intervals", [])
@@ -262,8 +303,10 @@ class SSLTrainer:
             l_dino, m1 = self._dino_loss(batch, elapsed, span, season_ids); logs.update(m1)
             l_dist, m2 = self._distance_loss(batch, base_out); logs.update(m2)
             l_change, m3 = self._change_loss(batch); logs.update(m3)
-            total = (self.lambda_dino * l_dino + self.lambda_distance * l_dist
-                     + self.lambda_change * l_change)
+
+        w_dino, w_dist, w_change = self._loss_weights(
+            {"dino": l_dino, "distance": l_dist, "change": l_change}, logs)
+        total = w_dino * l_dino + w_dist * l_dist + w_change * l_change
 
         self.scaler.scale(total).backward()
         self.scaler.unscale_(self.optimizer)
@@ -285,6 +328,48 @@ class SSLTrainer:
         })
         self.metrics.log(step, **logs)
         return logs
+
+    def _loss_weights(self, losses: dict, logs: dict):
+        """Return (w_dino, w_distance, w_change).
+
+        fixed:     the configured lambdas.
+        grad_norm: w_k = lambda_k * G_dino / G_k, where G is an EMA of the gradient norm
+                   each loss sends to the shared TET final norm. Every head then pushes the
+                   backbone with lambda_k times DINO's force, whatever its raw loss scale.
+                   Weights are constants (detached); only the head losses carry gradient.
+        """
+        lam = {"dino": self.lambda_dino, "distance": self.lambda_distance,
+               "change": self.lambda_change}
+        if self.balance == "fixed":
+            return lam["dino"], lam["distance"], lam["change"]
+
+        scale = float(self.scaler.get_scale()) if self.amp_enabled else 1.0
+        for name, loss in losses.items():
+            if not loss.requires_grad:
+                continue
+            grads = torch.autograd.grad(loss * scale, self._shared_params,
+                                        retain_graph=True, allow_unused=True)
+            grads = [g for g in grads if g is not None]
+            if not grads:
+                continue                     # e.g. Head 3 dummy loss (too few intervals)
+            g = float(torch.norm(torch.stack([x.float().norm() for x in grads]))) / scale
+            if not math.isfinite(g) or g <= 0.0:
+                continue                     # fp16 overflow step, or an empty-pair batch
+            logs[f"gnorm_shared_{name}"] = g
+            prev = self._gnorm_ema.get(name)
+            self._gnorm_ema[name] = g if prev is None else (
+                self.balance_ema * prev + (1 - self.balance_ema) * g)
+
+        g_dino = self._gnorm_ema.get("dino")
+        w = {"dino": lam["dino"]}
+        for name in ("distance", "change"):
+            g_k = self._gnorm_ema.get(name)
+            if g_dino is None or g_k is None:
+                w[name] = lam[name]          # nothing measured yet: fall back to lambda
+            else:
+                w[name] = min(lam[name] * g_dino / g_k, self.balance_max_weight)
+        logs["w_distance"], logs["w_change"] = w["distance"], w["change"]
+        return w["dino"], w["distance"], w["change"]
 
     def _apply_warmup(self, step: int) -> float:
         if self.warmup_steps <= 0:
@@ -314,6 +399,17 @@ class SSLTrainer:
                 "pre-collapse checkpoint; continuing will not recover.",
                 dino_loss, self._dino_chance, self._collapse_strikes)
 
+    def _smooth_head2(self, logs: dict) -> None:
+        """Running averages of Head 2's loss and its constant-guess loss over batches
+        that had pairs. 'head2 avg' must drop below 'const' for Head 2 to be learning;
+        equal values mean it is outputting one number for every pair (Run 3)."""
+        if not logs.get("n_pairs") or "loss_distance_const" not in logs:
+            return
+        for key, val in (("loss", logs["loss_distance"]),
+                         ("const", logs["loss_distance_const"])):
+            prev = self._h2_ema.get(key)
+            self._h2_ema[key] = val if prev is None else 0.98 * prev + 0.02 * val
+
     @torch.no_grad()
     def _backbone_grad_norm(self) -> float:
         grads = [p.grad.detach().norm() for p in self.student.parameters()
@@ -334,14 +430,20 @@ class SSLTrainer:
                 dataset.set_epoch(epoch)
             for batch in loader:
                 logs = self.train_step(batch, step, total_steps)
+                self._smooth_head2(logs)
                 if step % int(self.cfg.train.log_every) == 0:
                     self.log.info(
                         "step %d | total %.4f | dino %.4f dist %.4f change %.4f | "
-                        "gnorm %.3f | pairs %d intervals %d",
+                        "gnorm %.3f | pairs %d intervals %d | w_dist %.2f w_change %.2f | "
+                        "head2 avg %.4f vs const %.4f",
                         step, logs["loss_total"], logs["loss_dino"],
                         logs["loss_distance"], logs["loss_change"],
                         logs["backbone_grad_norm"], logs.get("n_pairs", 0),
-                        logs.get("n_intervals", 0))
+                        logs.get("n_intervals", 0),
+                        logs.get("w_distance", self.lambda_distance),
+                        logs.get("w_change", self.lambda_change),
+                        self._h2_ema.get("loss", float("nan")),
+                        self._h2_ema.get("const", float("nan")))
                     self._check_collapse(logs["loss_dino"])
                 step += 1
             # A checkpoint is ~3 GB (student + teacher + heads + AdamW moments), so one
