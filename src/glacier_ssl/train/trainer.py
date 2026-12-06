@@ -9,7 +9,8 @@ Wires the three student-side objectives into the shared backbone and the EMA tea
 
 L_total = λ_dino·L_DINO + w_distance·L_distance + w_change·L_change. With
 ``loss.balance: fixed`` w = λ; with ``grad_norm`` w is rescaled each step so each head's
-gradient at the shared TET final norm is λ times DINO's (see _loss_weights).
+gradient at the shared TET final norm is at least λ times DINO's, and w >= λ
+(see _loss_weights).
 Each loss, gradient norm to the backbone, and valid-sample counts are logged separately
 (a coefficient is not influence). Teacher = EMA only; all student paths backprop into the
 shared ViT+HPE+TET.
@@ -333,9 +334,10 @@ class SSLTrainer:
         """Return (w_dino, w_distance, w_change).
 
         fixed:     the configured lambdas.
-        grad_norm: w_k = lambda_k * G_dino / G_k, where G is an EMA of the gradient norm
-                   each loss sends to the shared TET final norm. Every head then pushes the
-                   backbone with lambda_k times DINO's force, whatever its raw loss scale.
+        grad_norm: w_k = clamp(lambda_k * G_dino / G_k, lambda_k, max_weight), where G is
+                   an EMA of the gradient norm each loss sends to the shared TET final
+                   norm. A head whose push on the backbone falls below lambda_k times
+                   DINO's is lifted back to it; a head is never weighted below lambda_k.
                    Weights are constants (detached); only the head losses carry gradient.
         """
         lam = {"dino": self.lambda_dino, "distance": self.lambda_distance,
@@ -367,7 +369,13 @@ class SSLTrainer:
             if g_dino is None or g_k is None:
                 w[name] = lam[name]          # nothing measured yet: fall back to lambda
             else:
-                w[name] = min(lam[name] * g_dino / g_k, self.balance_max_weight)
+                # Floor at lambda: balancing only LIFTS a head whose gradient falls behind
+                # DINO's; it never cuts one. Early on DINO sits near log(K) and sends
+                # almost no gradient, so an unfloored ratio muted Heads 2 and 3 (Run 4
+                # attempt 1: w_dist ~0.1, w_change 0.01). With the floor, early training
+                # is Run 3's fixed weighting and Head 2 is boosted once DINO's grows.
+                w[name] = min(max(lam[name] * g_dino / g_k, lam[name]),
+                              max(self.balance_max_weight, lam[name]))
         logs["w_distance"], logs["w_change"] = w["distance"], w["change"]
         return w["dino"], w["distance"], w["change"]
 

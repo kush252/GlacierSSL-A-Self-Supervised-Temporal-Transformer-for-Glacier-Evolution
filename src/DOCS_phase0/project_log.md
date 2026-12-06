@@ -183,6 +183,18 @@ In parallel (separate conversation), the event-labelling pipeline was built in
 - **Untested:** the AMP + DataParallel path of the balancer (needs GPU). Watch the first
   Run 4 log lines for `w_dist`/`w_change` being finite and not pinned at 50.
 
+### 2026-12-06: Run 4 attempt 1 stopped at step ~90; balancer floored at lambda
+- Prithvi 149/149 loaded; AMP + DataParallel balancer ran fine (finite weights).
+- But the unfloored ratio **cut** the heads: `w_dist` ~0.1, `w_change` 0.01. Early on
+  DINO sits near log(K) and sends little gradient, so `lambda * G_dino / G_k` is small.
+  Backbone gnorm fell 2.57 → ~0.45 as Head 3 was muted. Head 2's gradient at the shared
+  norm was ~4× DINO's at this stage: its starvation is a LATE-training effect (DINO
+  grows), consistent with Run 3's end-of-run loss sizes.
+- Fix: `w_k = clamp(lambda_k * G_dino / G_k, lambda_k, max)`. Balancing only lifts a head
+  that falls behind; early training equals Run 3's fixed weighting.
+- Restart Run 4 from scratch (fresh clone). Expect `w_dist 0.50 w_change 0.50` early;
+  `w_dist` should rise above 0.50 as dino drops.
+
 ---
 
 ## 4. Git history rewrite (2026-11-10)

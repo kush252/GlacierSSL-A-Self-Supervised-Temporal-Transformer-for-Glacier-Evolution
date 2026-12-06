@@ -156,10 +156,12 @@ def test_grad_norm_balance_equalises_shared_gradients(tmp_path):
     for name, lam_key, w_key in (("distance", "lambda_distance", "w_distance"),
                                  ("change", "lambda_change", "w_change")):
         lam = float(cfg.loss[lam_key])
-        expected = min(lam * g["dino"] / g[name], trainer.balance_max_weight)
+        ratio = lam * g["dino"] / g[name]
+        expected = min(max(ratio, lam), trainer.balance_max_weight)
         assert abs(logs[w_key] - expected) < 1e-6 * max(1.0, expected)
-        # the weighted head pushes the shared layer with lambda x DINO's force
-        if expected < trainer.balance_max_weight:
+        assert logs[w_key] >= lam - 1e-9                 # never cut below lambda
+        # a lifted head pushes the shared layer with lambda x DINO's force
+        if lam < ratio < trainer.balance_max_weight:
             assert abs(logs[w_key] * g[name] - lam * g["dino"]) < 1e-5 * g["dino"] + 1e-12
     assert torch.isfinite(torch.tensor(logs["loss_total"]))
 
