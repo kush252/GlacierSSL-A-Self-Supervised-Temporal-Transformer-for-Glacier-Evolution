@@ -177,3 +177,30 @@ def test_fixed_balance_uses_lambdas_and_logs_constant_baseline(tmp_path):
     assert "w_distance" not in logs
     # constant-guess baseline for Head 2 is logged next to its loss
     assert logs["loss_distance_const"] >= 0 and logs["mae_years_const"] >= 0
+
+
+def test_backbone_calls_are_positional_for_dataparallel(tmp_path):
+    """DataParallel copies plain kwargs to every GPU; with a batch smaller than the GPU
+    count (last batch of an epoch, B=1) the extra replica got kwargs but no inputs and
+    crashed. Every backbone call must therefore pass positional arguments only."""
+    cfg = small_config()
+    trainer = SSLTrainer(cfg, output_dir=tmp_path, device="cpu")
+    calls = []
+
+    class Spy(torch.nn.Module):
+        def __init__(self, inner):
+            super().__init__()
+            self.inner = inner
+
+        def forward(self, *args, **kwargs):
+            calls.append(kwargs)
+            return self.inner(*args, **kwargs)
+
+    trainer._student_fwd = Spy(trainer._student_fwd)
+    trainer._teacher_fwd = Spy(trainer._teacher_fwd)
+    batch = _synthetic_batch(cfg, B=1, n_pairs=0)
+    batch["distance_pairs"] = [(0, 0, 1), (0, 1, 2)]
+    batch["glims_id"], batch["T"] = ["G1"], [3]
+    logs = trainer.train_step(batch, step=0, total_steps=2)
+    assert calls and all(kw == {} for kw in calls)
+    assert torch.isfinite(torch.tensor(logs["loss_total"]))

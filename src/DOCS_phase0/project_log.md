@@ -195,6 +195,20 @@ In parallel (separate conversation), the event-labelling pipeline was built in
 - Restart Run 4 from scratch (fresh clone). Expect `w_dist 0.50 w_change 0.50` early;
   `w_dist` should rise above 0.50 as dino drops.
 
+### 2026-12-06: Run 4 attempt 2 crashed at the end of epoch 0 (step ~335)
+- `TypeError: GlacierBackbone.forward() missing 5 required positional arguments` in
+  DataParallel replica 1. Cause: 671 train glaciers / batch 2 → the last batch has
+  B=1. `nn.DataParallel` scatters kwargs separately; the plain `time_blind=` kwarg is
+  copied to both GPUs, so the second replica got kwargs but no inputs. Run 3 never hit
+  it because `time_blind` was added after Run 3. No checkpoint was written (the crash
+  came before the end-of-epoch save).
+- Fix: every backbone call goes through `SSLTrainer._backbone`, which passes all
+  arguments positionally (positional values are zipped with the tensor chunks, so the
+  surplus replica just isn't run). Regression test: B=1 batch + no-kwargs spy.
+- Epoch 0 observations: weights stayed at the 0.50 floor (dino only reached ~8.3–8.8);
+  backbone gnorm 1–3; `head2 avg` stayed slightly ABOVE `const` all epoch
+  (0.148 vs 0.143 at step 330). Head 2 is not learning yet. Recheck after epoch 2–3.
+
 ---
 
 ## 4. Git history rewrite (2026-11-10)

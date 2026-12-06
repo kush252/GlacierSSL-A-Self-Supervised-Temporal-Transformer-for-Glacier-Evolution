@@ -163,6 +163,19 @@ class SSLTrainer:
             bt.copy_(bs)
         self.head1.ema_update_head(momentum)
 
+    @staticmethod
+    def _backbone(runner, imgs, tmask, elapsed, span, season_ids, time_blind: bool):
+        """Call a (possibly DataParallel) backbone runner with POSITIONAL arguments only.
+
+        DataParallel scatters keyword arguments separately: a plain value such as
+        ``time_blind`` is copied to every GPU, and when the batch has fewer samples than
+        GPUs (the last batch of an epoch: 671 glaciers / batch 2 -> 1) the surplus replica
+        receives the kwargs but no inputs and crashes ("forward() missing 5 required
+        positional arguments"). Positional values are zipped with the tensor chunks, so
+        surplus replicas are simply not run. Order = GlacierBackbone.forward's signature.
+        """
+        return runner(imgs, tmask, elapsed, span, season_ids, None, time_blind)
+
     # -- per-head loss computation ----------------------------------------------
     def _dino_loss(self, batch, elapsed, span, season_ids):
         views = batch["dino_views"]
@@ -173,8 +186,8 @@ class SSLTrainer:
         for v, vw in enumerate(views):
             img = vw["img"].to(self.device, non_blocking=True)
             tmask = vw["timestamp_mask"].to(self.device)
-            out = self._student_fwd(img, tmask, elapsed, span, season_ids,
-                                    time_blind=self.blind_h1)
+            out = self._backbone(self._student_fwd, img, tmask, elapsed, span,
+                                 season_ids, self.blind_h1)
             ts = out["timestamp_out"]                           # (B,T,D)
             B, T, D = ts.shape
             logits = self.head1.student_head(ts.reshape(B * T, D))
@@ -190,8 +203,8 @@ class SSLTrainer:
                 vw = views[v]
                 img = vw["img"].to(self.device, non_blocking=True)
                 tmask = vw["timestamp_mask"].to(self.device)
-                out = self._teacher_fwd(img, tmask, elapsed, span, season_ids,
-                                        time_blind=self.blind_h1)
+                out = self._backbone(self._teacher_fwd, img, tmask, elapsed, span,
+                                     season_ids, self.blind_h1)
                 ts = out["timestamp_out"]
                 B, T, D = ts.shape
                 logits = self.head1.teacher_head(ts.reshape(B * T, D))
@@ -271,8 +284,8 @@ class SSLTrainer:
             span = gaps
             seasons = [[iv["season_i"], iv["season_j"]] for iv in usable]
             season_ids = seasons_to_ids(seasons, 2, self.device)
-            out = self._student_fwd(imgs, tmask, elapsed, span, season_ids,
-                                    time_blind=self.blind_h3)
+            out = self._backbone(self._student_fwd, imgs, tmask, elapsed, span,
+                                 season_ids, self.blind_h3)
             reg = out["regional_out"]                           # (N,2,64,D)
             return reg[:, 0], reg[:, 1]
 
@@ -295,10 +308,10 @@ class SSLTrainer:
 
         with autocast_ctx(self.device.type, self.amp_dtype, self.amp_enabled):
             # base-view backbone pass (shared by Head 2); kept with grad.
-            base_out = self._student_fwd(
-                batch["base"].to(self.device, non_blocking=True),
+            base_out = self._backbone(
+                self._student_fwd, batch["base"].to(self.device, non_blocking=True),
                 batch["timestamp_mask"].to(self.device), elapsed, span, season_ids,
-                time_blind=self.blind_h2)
+                self.blind_h2)
 
             logs = {}
             l_dino, m1 = self._dino_loss(batch, elapsed, span, season_ids); logs.update(m1)
