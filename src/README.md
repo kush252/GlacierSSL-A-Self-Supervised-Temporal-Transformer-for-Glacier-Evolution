@@ -144,6 +144,12 @@ takes `regional_out` — `head3_archi.md`). The context **token** is trained; on
 norm is outside the loss path, and at init it is exactly standard normalization. Attaching a
 loss there would invent architecture the plan does not specify.
 
+## Project log
+
+[`DOCS_phase0/project_log.md`](DOCS_phase0/project_log.md) is the running record: what was
+run, the results, every incident and its fix, and beliefs that were later corrected. If
+something breaks, check its troubleshooting index first.
+
 ## Architecture review (read before the next training run)
 
 [`DOCS_phase0/architecture_review.md`](DOCS_phase0/architecture_review.md) records why the

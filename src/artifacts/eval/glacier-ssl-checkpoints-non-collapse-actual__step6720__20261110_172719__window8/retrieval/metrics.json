@@ -1,0 +1,56 @@
+{
+  "student": {
+    "identity": {
+      "P@1": 0.21050402371876323,
+      "P@5": 0.0795425667090216,
+      "mAP": 0.06700190202291727,
+      "chance_P@1": 0.00247103311446067,
+      "n_queries": 2361
+    },
+    "state": {
+      "top1_same_season": 0.398876404494382,
+      "chance_same_season": 0.1441906408198543,
+      "hit@1_same_season_adjacent_year": 0.4685279187817259,
+      "chance_adjacent_year": 0.1693691080493111,
+      "median_top1_time_offset_yr": 0.8952956199645996,
+      "mean_candidate_time_offset_yr": 0.7315798856852481,
+      "n_queries": 2314
+    }
+  },
+  "random": {
+    "identity": {
+      "P@1": 0.1181702668360864,
+      "P@5": 0.058110969927996615,
+      "mAP": 0.052506197180345604,
+      "chance_P@1": 0.00247103311446067,
+      "n_queries": 2361
+    },
+    "state": {
+      "top1_same_season": 0.2519446845289542,
+      "chance_same_season": 0.1441906408198543,
+      "hit@1_same_season_adjacent_year": 0.29593908629441623,
+      "chance_adjacent_year": 0.1693691080493111,
+      "median_top1_time_offset_yr": 0.42437565326690674,
+      "mean_candidate_time_offset_yr": 0.7315798856852481,
+      "n_queries": 2314
+    }
+  },
+  "raw pixels (32x32)": {
+    "identity": {
+      "P@1": 0.8055908513341804,
+      "P@5": 0.4647183396865735,
+      "mAP": 0.4295079816078311,
+      "chance_P@1": 0.00247103311446067,
+      "n_queries": 2361
+    },
+    "state": {
+      "top1_same_season": 0.4887640449438202,
+      "chance_same_season": 0.1441906408198543,
+      "hit@1_same_season_adjacent_year": 0.5741116751269035,
+      "chance_adjacent_year": 0.1693691080493111,
+      "median_top1_time_offset_yr": 0.9418399930000305,
+      "mean_candidate_time_offset_yr": 0.7315798856852481,
+      "n_queries": 2314
+    }
+  }
+}

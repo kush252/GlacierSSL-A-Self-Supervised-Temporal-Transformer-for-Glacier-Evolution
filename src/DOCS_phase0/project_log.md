@@ -1,0 +1,299 @@
+# Project log
+
+A running record of what was built, run, found and fixed, so the project can be picked up
+without the conversations it came from. When something breaks, start with
+[§6 Troubleshooting index](#6-troubleshooting-index). Add new entries to §3 (newest at the
+bottom) and update §1.
+
+Related docs:
+- [`architecture_review.md`](architecture_review.md): design diagnosis and fixes, Nov 2026
+- [`decision_ledger.md`](decision_ledger.md): every deviation from the spec, with config keys
+- [`../README.md`](../README.md): how to run everything
+- `../../DOCS/`: the original architecture spec
+- `../../pipelines/event_labeling/README.md`: event ground truth
+- `../../../research/evaluation_plan/README.md`: the paper's evaluation plan
+
+---
+
+## 1. Current state (2026-12-06)
+
+| Item | State |
+|---|---|
+| Trained checkpoint | Run 3 (`glacier-ssl-checkpoints-non-collapse-actual`, step 6720, epoch 19). Trained **before** the architecture review, so none of the review's changes apply to it |
+| Its evaluation | Done on all 370 held-out glaciers: `full36` and `window8` (§5). Verdict: learned little; Head 2 is a constant predictor |
+| Architecture review | Implemented, tested and pushed (`8a96631`). Every change is a config flag |
+| Head 2 starvation fix | Done 2026-12-06: `loss.balance: grad_norm` (default) + constant-guess logging (§3, §7 item 1). Tested on CPU only; first GPU run is Run 4 |
+| Next run (Run 4) | **Not started.** Retrain from scratch in a fresh notebook (README Kaggle flow): Prithvi weights, no `--resume` from Run 3, save to a new checkpoint dataset |
+| Event labels | Pipeline built (`pipelines/event_labeling/`), sample labels exist; full labelling not done |
+| Git | `main` = `origin/main`. History rewritten on 2026-11-10 to remove Claude co-author lines (§4) |
+
+---
+
+## 2. Reference facts
+
+**Dataset**
+- 1041 glaciers: **671 train / 370 test**. The split comes from the DB's region assignment and
+  is enforced by glacier identity.
+- 36 observations per glacier: 4 seasons (DJF/MAM/JJA/SON) × 2016–2024, so 37,476
+  observations in total.
+- 6 bands (B02 B03 B04 B08 B11 B12) + SCL, 512×512, masked to the GLIMS outline and
+  anisotropically resized. **Never measure areas on these tiles.**
+- About 33 GB on disk, in 262k files.
+- The manifest's `region` field holds glacier names, not regions. The eval uses k-means
+  geographic clusters instead.
+- 168 folder names were sanitised for Kaggle. The mapping is logged in
+  `src/artifacts/kaggle_sanitize/renames.json`, and `sanitize_for_kaggle.py --revert` undoes it.
+- The SQLite DB still has the **old** names. Don't rebuild the manifest from it without
+  re-sanitising.
+
+**Model**
+- ViT-B/16 → HPE (64 regions) → TET (8 blocks), with 3 heads. About 167M params.
+- Default loss weights: `lambda_dino 1.0`, `lambda_distance 0.5`, `lambda_change 0.5`.
+- Chance levels:
+  - **DINO:** `log(8192) = 9.0109`. A DINO loss pinned at this value means the backbone has collapsed.
+  - **InfoNCE:** `log(n_intervals)`.
+
+**Kaggle**
+- User `thorfromasgard`. Hardware: 2× T4. Internet must be ON.
+- Paths:
+  - code at `/kaggle/working/glacier` (git clone)
+  - config at `/kaggle/working/kaggle_local.yaml`, written by Cell 2
+  - data at `/kaggle/input/datasets/thorfromasgard/glacier-custom-v1`
+- Datasets:
+  - `glacier-ssl-checkpoints`: early runs, collapsed
+  - `glacier-ssl-checkpoints-non-collapse-actual`: Run 3
+  - `glacier-ssl-eval`: evaluation results, created 2026-11-10
+- Speed: about 6.4 s/step, 336 steps/epoch (~36 min/epoch), 6720 steps for 20 epochs.
+- Sessions are capped at 12 h. `/kaggle/working` is wiped when a session ends, and its
+  disk is capped at 20 GB. A checkpoint is ~3 GB.
+- A notebook stays on the dataset **version** it was attached with. After pushing a new
+  version, update the input in the side panel.
+
+**Local**
+- Windows. Use `venv/` for everything.
+- No GPU locally: CPU-only torch.
+- Eval runs with `--workers 0` locally, because DataLoader workers crash on Windows spawn.
+
+**Git rules**
+- No Claude co-author or attribution lines in commits or PRs.
+- Repo root is `implementation/`. Remote:
+  `github.com/kush252/GlacierSSL-A-Self-Supervised-Temporal-Transformer-for-Glacier-Evolution`.
+
+---
+
+## 3. Timeline
+
+### 2026-07-08 → 2026-07-25: data
+- Built the Sentinel-2 download pipeline (Planetary Computer → GeoTIFF + SQLite state
+  store) and the data notebooks.
+- Made `requirements.txt` Kaggle-compatible.
+
+### 2026-10-11 → 2026-10-13: build and Kaggle preparation
+- Built the full SSL system from `DOCS/` in phases (`2817344`).
+- Wrote the phase-0 docs: discrepancy report, decision ledger, tensor contract.
+- Tidied the repo:
+  - `glacier_evolution_pipeline/` → `pipelines/evolution/`
+  - data scripts → `pipelines/data_installation/`
+  - notebooks → `notebooks/`
+  - GLIMS → `assets/glims/`
+- Added GPU support: AMP, DataParallel, fused SDPA.
+- **Kaggle upload failed** on forbidden characters in 128 region folder names (168 renames
+  in all). Fixed with `sanitize_for_kaggle.py`, which is reversible.
+- **Upload was slow.** It was first blamed on file count, but the real limit was the
+  home upload bandwidth. The data went up as one zip.
+
+### 2026-11-04: first training attempts (Kaggle)
+- Added the pre-training audit `verify_system.py` (`0391b55`). It now reports 59/59.
+- Fixed a NaN/Inf gradient bug (`ef6df3a`).
+- **OOM at `max_length 4`.** All 7 backbone calls per step keep their activations until
+  backward. Fixed with gradient checkpointing, which is bit-exact (`3a9129c`).
+- Added `--resume`. `ckpt_every 0` keeps only `ckpt_latest.pt` (`3ef5668`).
+- **Run 1:** `lambda_distance 20` (`8adcb90`). It collapsed at step ~875.
+- **Run 2:** `lambda_distance 0.5` (`fc540ba`). It also collapsed, at step ~1030. Resuming a
+  collapsed checkpoint can't recover: uniform output is an exact zero-gradient fixed point.
+- Added the DINO **LR warmup** and `freeze_last_layer`, plus the `COLLAPSE:` log warning,
+  and lowered `lr` to 2e-4 (`f8250d7`).
+- **Run 3** started from scratch.
+
+### 2026-11-05 → 2026-11-07: Run 3 completes
+- At step ~2635, `dino` was 3.7–6.3, far below 9.01, so there was no collapse.
+- Finished at step 6720, epoch 19. Saved to `glacier-ssl-checkpoints-non-collapse-actual`.
+
+### 2026-11-07 → 2026-11-09: evaluation suite and first local evaluation
+- Built the label-free eval suite (`4980c1e`):
+  - library code in `src/glacier_ssl/eval/`
+  - entry point `src/scripts/evaluate.py`
+  - tests in `tests/test_eval.py`
+  - results in `src/artifacts/eval/<run>/`
+- Ran it locally on Run 3, 40 test glaciers: `output__step6720__20261109_103531__full`.
+  Robustness was stopped part-way, so 4 of 5 tests are complete.
+
+### 2026-11-09: architecture review (`8a96631`)
+Four causes were found and fixed; full detail is in `architecture_review.md`:
+1. **Temporal firewall.** Heads 2 and 3 now read a time-blind TET pass.
+2. **Sentinel-2 processing baseline ≥04.00 adds +1000 DN** to 33% of scenes. Fetched each
+   scene's baseline from STAC with `fetch_processing_baselines.py`, set
+   `harmonize_baseline: true`, and refit the normalisation stats
+   (`train_stats_harmonized.json`).
+3. **Sparse multi-year windows** (`sparse_prob 0.5`). Training windows previously spanned
+   ≤1.75 yr.
+4. **Pretrained ViT.** `load_pretrained` had never been called. It's rewritten and wired in
+   with Prithvi-EO-1.0-100M at a 0.1× learning rate.
+
+Also: Head 2 pairs now skip invalid timestamps, and the eval gained a `pretrained`
+baseline. Tests: 77 pass. Old checkpoints still evaluate with their original behaviour.
+
+In parallel (separate conversation), the event-labelling pipeline was built in
+`pipelines/event_labeling/`, along with the paper evaluation plan.
+
+### 2026-11-10: git cleanup, docs, full Kaggle evaluation
+- VSCode showed 743 pending files: 612 were the event-labelling download cache. Added
+  `.gitignore` rules for `pipelines/event_labeling/cache/` and
+  `src/artifacts/manifests/*.bak`, then committed the event-labelling pipeline and the
+  first eval results (`a859f37`).
+- Rewrote history to remove the Claude co-author lines and force-pushed (§4).
+- README: git-based Kaggle flow, Prithvi download step, eval baselines, git hygiene
+  (`b75c4c7`).
+- External novelty report (`GlacierSSL_Novelty_Publishability_Assessment.md`, kept outside
+  the repo; the first report is `research/glacier_ssl_novelty_report.md`), score 6/10. It
+  flagged the Head 2 time-encoding shortcut because it read `DOCS/`, which doesn't
+  describe the firewall. The code already has the fix.
+- Kaggle evaluation of Run 3 on all 370 test glaciers, `full36` and `window8` (§5).
+- **Eval upload failed:** first a 403, then "Path must be unique". Fixed by uploading from
+  a clean folder (§6). README step 7 and the probe-convergence fix were committed as
+  `e8e2db1`.
+- Analysed both runs. **Head 2 is a constant predictor.** This corrects the review's
+  shortcut explanation for Head 2 (§8).
+
+### 2026-12-06: Head 2 gradient-starvation fix
+- Reviewed the Kaggle notebook used for Run 3 (`temp/glacier-ssl-train.ipynb`, not in
+  git). Everything in it matches this log. Its last cell's "Invalid folder" came from a
+  later session after `/kaggle/working` was wiped; the upload had already succeeded.
+- New `loss.balance` (`trainer._loss_weights`). `grad_norm` (now the default) measures
+  each loss's gradient norm at the shared TET final norm, EMA-smoothed (`balance_ema`
+  0.9), and sets `w_k = lambda_k * G_dino / G_k`, capped at `balance_max_weight` 50. So
+  each lambda now means "this head's push on the backbone relative to DINO's".
+  `fixed` = Runs 1–3. Cost: one small `autograd.grad` per head per step, down to that
+  norm only.
+- Head 2 constant-guess baseline: `loss_distance_const` / `mae_years_const` in
+  `metrics.jsonl`; the log line prints `head2 avg X vs const Y` (running averages).
+  Head 2 is learning only if X stays clearly below Y.
+- CPU sanity (small config): `w_distance` ≈ 9, `w_change` ≈ 0.2. Head 3, not DINO, was
+  the largest push on the shared layer. 79/79 tests, verify_system 59/59 on CPU.
+- **Untested:** the AMP + DataParallel path of the balancer (needs GPU). Watch the first
+  Run 4 log lines for `w_dist`/`w_change` being finite and not pinned at 50.
+
+---
+
+## 4. Git history rewrite (2026-11-10)
+
+All commits had their `Co-Authored-By: Claude` lines stripped (`git filter-branch
+--msg-filter`) and were force-pushed. File contents are identical. Commit hashes changed
+from `8adcb90` onward:
+
+| Old | New | Commit |
+|---|---|---|
+| 69683cc | 8adcb90 | Raise lambda_distance to 20 |
+| ce0b047 | fc540ba | Revert lambda_distance=20; collapse guard |
+| 0d0ce6d | f8250d7 | DINO LR warmup + freeze_last_layer |
+| 57e6ad3 | 4980c1e | Evaluation suite |
+| a7bfa57 | 532d6ed | new run changes |
+| 75e930f | 8a96631 | Architecture review |
+| c651815 | a859f37 | Event-labelling pipeline + first eval results |
+
+- A local branch, `backup-before-rewrite`, keeps the old history.
+- Any Kaggle clone made before the rewrite needs a one-time
+  `git fetch && git reset --hard origin/main`.
+- Eval `run_manifest.json` files written before the rewrite record the old hashes.
+
+---
+
+## 5. Training and evaluation runs
+
+**Training**
+
+| Run | Config | Outcome |
+|---|---|---|
+| 1 | lambda_distance 20, lr 5e-4 | Collapsed at step ~875 (dino pinned at 9.0109, gnorm 0) |
+| 2 | lambda_distance 0.5, lr 5e-4 | Collapsed at step ~1030 |
+| 3 | + LR warmup + freeze_last_layer, lr 2e-4, max_length 8, batch 2, from-scratch ViT | Healthy, 6720 steps. Final per-step dino ~3.7, Head 2 train MAE flat at ~0.22 yr from step 3696 on, InfoNCE accuracy ~0.75 |
+| 4 | Architecture-review config + Prithvi | Pending |
+
+**Evaluation of Run 3** (all under `src/artifacts/eval/`)
+
+| Run folder | Scope | Head 2 MAE | Median-gap guess | Metadata linear | Eff. rank (trained / random) |
+|---|---|---|---|---|---|
+| `output__step6720__20261109_103531__full` | 40 glaciers, local, 4/5 tests | 2.64 | 1.70 | 0.087 | 22.4 / 50.8 |
+| `glacier-ssl-checkpoints-non-collapse-actual__step6720__20261110_163539__full36` | 370 glaciers, 36 timestamps | 2.609 | 1.688 | 0.085 | 24.2 / 58.9 |
+| `glacier-ssl-checkpoints-non-collapse-actual__step6720__20261110_172719__window8` | 370 glaciers, first 8 timestamps (training length) | **0.368** | **0.366** | 0.095 | 15.5 / 48.5 |
+
+Other results (full36 unless noted):
+- **Identity retrieval P@1:** trained 0.39, random 0.14, raw pixels 0.95.
+- **Same-season retrieval within a glacier:** trained 0.51, random 0.28, raw pixels 0.68.
+- **Temporal structure (window8):** embedding distance doesn't grow with time (Spearman −0.08,
+  random 0.18), and chronological order is no smoother than random order (path ratio 1.05).
+- **Season dominates short windows:** seasonal-over-annual ratio 9.6, random 2.0.
+- **Pixel change within 8-season windows doesn't grow with time** (−0.04; full36 0.33).
+  There is almost no real change to learn inside a short window.
+- **Sequence re-identification is at chance.** `sequence_out` isn't trained by any loss.
+- **Robustness looks flat but can't be claimed.** A constant Head 2 is trivially robust.
+
+---
+
+## 6. Troubleshooting index
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Kaggle upload: "forbidden character in name" | Apostrophes, accents or parentheses in region folders | `sanitize_for_kaggle.py --apply --manifest`; revert with `--revert` |
+| Upload of 33 GB very slow | Home upload bandwidth | One zip; let it run, or regenerate the data in the cloud |
+| CUDA OOM even at `max_length 4` | 7 backbone calls keep their activations until backward | `vit/tet.grad_checkpoint: true` (bit-exact) |
+| `gnorm nan` on an occasional step | AMP overflow, which GradScaler skips | Normal if rare |
+| `dino` pinned at 9.0109, gnorm 0.000, `COLLAPSE:` warning | Uniform-prototype fixed point | Stop. Retrain **from scratch** (resuming can't recover); warmup + freeze_last_layer are on by default |
+| Big `lambda_distance` → collapse | Weights were reasoned from loss *size*; DINO near log(K) has small gradients | Don't set loss weights from loss values; compare gradient norms |
+| `git pull`: "not a git repository" on Kaggle | Ran from `/kaggle/working` | `cd /kaggle/working/glacier && git pull` |
+| `git pull` refuses after the rewrite | History rewritten (§4) | `git fetch && git reset --hard origin/main` |
+| Eval on Windows: "DataLoader worker exited unexpectedly" | Spawn workers inherit the checkpoint | `--workers 0` (the default) |
+| Eval can't find images locally | The checkpoint's config has the Kaggle `data_root` | `--data-root project` |
+| Flood of sklearn `ConvergenceWarning` | Many-class probes hit lbfgs `max_iter 300` | Fixed in `e8e2db1`: `max_iter 2000`, and `unconverged_folds` is recorded |
+| `kaggle datasets create`: "Path must be unique" | `--zip` writes `<run>.zip` next to `<run>/`, and `--dir-mode zip` zips the folder again | Upload from a clean `eval_upload/` holding only the zips and the index (README step 7) |
+| `kaggle datasets status`/`version`: 403 | Dataset doesn't exist yet (Kaggle answers 403), or the API key is for another account | Create it first; check `kaggle config view`; set `KAGGLE_USERNAME`/`KAGGLE_KEY` from notebook Secrets |
+| VSCode shows hundreds of pending files | Untracked caches | `.gitignore` (see README "What is and is not in git") |
+| A SWIR brightness step in 2022 | S2 baseline ≥04.00 offset of +1000 DN | `data.harmonize_baseline: true` + harmonised norm stats |
+| Prithvi weights not loading | Missing file or wrong path | Training raises an error; check `Pretrained ViT from …: N/N tensors loaded` in the log |
+
+---
+
+## 7. Open issues and next steps (as of 2026-11-10)
+
+1. **Head 2 gradient starvation. FIXED 2026-12-06 (`loss.balance: grad_norm`, §3).** Was: Head 2's weighted loss is about
+   0.5 × 0.016 against DINO's 1.0 × 3.7, and in Run 3 it never moved off a constant guess.
+   The firewall makes its task harder, not easier.
+   - Options: a moderate `lambda_distance`, loss scaled by the target spread, or automatic
+     loss balancing based on **gradient norms**. Run 1 shows that a large fixed weight can
+     collapse training.
+   - Also log the error of a "constant guess" next to Head 2's error during training, so a
+     dead Head 2 is visible within the first epoch.
+2. **Update the `architecture_review.md` §3A wording for Head 2** to match §8 below.
+3. **Run 4:** retrain from scratch with the review config and Prithvi, then evaluate with
+   the `random` and `pretrained` baselines.
+4. **Sequence-level readout.** Event classification is a sequence task, but `sequence_out`
+   is untrained. Use pooled `timestamp_out` or add a trained readout.
+5. **`DOCS/head2_archi.md` and `head3_archi.md`** don't mention the firewall. Outside
+   readers (like the novelty report) flag the shortcut because of it.
+6. **Paper package:**
+   - ablation grid (`architecture_review.md` §7)
+   - external baselines (AlphaEarth, TESSERA, Prithvi-EO-2.0, U-Net from scratch)
+   - 3 seeds
+   - event labels, validated
+   - see `research/evaluation_plan/README.md`
+
+---
+
+## 8. Corrections: beliefs that later changed
+
+| Date | Earlier belief | Revised by | Now |
+|---|---|---|---|
+| 2026-10-13 | Slow upload is due to file count | User had already uploaded one big zip | Bandwidth-bound |
+| 2026-11-04 | Head 2 needs `lambda_distance 20`, reasoning from loss size | Run 1 collapsed | Loss size ≠ gradient size; DINO near log(K) has small gradients |
+| 2026-11-04 | The lambda override caused the collapse | Run 2 collapsed at 0.5 too | Root cause was the uniform-prototype fixed point; fixed with warmup + freeze_last_layer |
+| 2026-11-09 | Head 2 exploited the date-encoding shortcut, and its ~0.015 loss was the shortcut at work | window8 eval, 2026-11-10: Head 2 MAE 0.368 = median guess 0.366; training *removed* the date signal from `timestamp_out` (probe 0.357 vs 0.061 on random weights) | Head 2 was **gradient-starved** and learned a constant; 0.015 is the constant-guess level. The firewall is still right (the leak is real), but it isn't what failed in Run 3. Head 3 (InfoNCE acc 0.75 vs ~0.14 chance) did learn; whether from change or from the date encodings is untested |

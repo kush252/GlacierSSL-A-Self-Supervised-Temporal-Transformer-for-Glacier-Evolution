@@ -1,0 +1,22 @@
+{
+  "student": {
+    "n_glaciers": 347,
+    "path_ratio": 1.049352477001778,
+    "spearman_gap_all": -0.07582852986476132,
+    "spearman_gap_same_season": -0.08920863309352518,
+    "spearman_pixel_same_season": 0.6224137931034481,
+    "partial_pixel_given_gap": null,
+    "seasonal_over_annual": 9.601902170246737,
+    "pixel_vs_gap_same_season": -0.04137931034482757
+  },
+  "random": {
+    "n_glaciers": 347,
+    "path_ratio": 0.9231501821610467,
+    "spearman_gap_all": 0.1812863389362208,
+    "spearman_gap_same_season": 0.03741007194244604,
+    "spearman_pixel_same_season": 0.8137931034482759,
+    "partial_pixel_given_gap": null,
+    "seasonal_over_annual": 1.9518427051216192,
+    "pixel_vs_gap_same_season": -0.04137931034482757
+  }
+}
