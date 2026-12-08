@@ -90,6 +90,15 @@ class DINOLoss(nn.Module):
         return total / n_terms
 
     @torch.no_grad()
+    def teacher_probs_valid(self, teacher_logits: list[torch.Tensor],
+                            teacher_valid: list[torch.Tensor]) -> torch.Tensor | None:
+        """Centered, sharpened teacher distributions of the valid tokens, (N, K) float32.
+        Diagnostics only: call BEFORE update_center so it matches what the loss used."""
+        ps = [F.softmax((tl[v].float() - self.center) / self.teacher_temp, dim=-1)
+              for tl, v in zip(teacher_logits, teacher_valid) if v.sum() > 0]
+        return torch.cat(ps, dim=0) if ps else None
+
+    @torch.no_grad()
     def update_center(self, teacher_logits: list[torch.Tensor],
                       teacher_valid: list[torch.Tensor]):
         valid_logits = [tl[v] for tl, v in zip(teacher_logits, teacher_valid)

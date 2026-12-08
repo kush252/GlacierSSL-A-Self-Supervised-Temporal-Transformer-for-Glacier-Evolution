@@ -1,5 +1,7 @@
 """Phase 12 test: a combined multi-head step runs with finite losses, gradients reach the
 shared backbone, and per-loss logging works — using synthetic in-memory batches."""
+import math
+
 import torch
 
 from _helpers import small_config
@@ -204,3 +206,21 @@ def test_backbone_calls_are_positional_for_dataparallel(tmp_path):
     logs = trainer.train_step(batch, step=0, total_steps=2)
     assert calls and all(kw == {} for kw in calls)
     assert torch.isfinite(torch.tensor(logs["loss_total"]))
+
+
+def test_dino_teacher_usage_diagnostics(tmp_path):
+    """Teacher entropy / prototype-usage are logged so a dominant-prototype collapse
+    (dino loss -> 0, gradient -> 0) is distinguishable from real learning."""
+    cfg = small_config()
+    trainer = SSLTrainer(cfg, output_dir=tmp_path, device="cpu")
+    logs = trainer.train_step(_synthetic_batch(cfg), step=0, total_steps=2)
+    K = int(cfg.head1.num_prototypes)
+    assert 0.0 <= logs["dino_teacher_entropy"] <= math.log(K) + 1e-4
+    assert 1 <= logs["dino_teacher_unique"] <= logs["dino_teacher_tokens"]
+    assert 1.0 - 1e-4 <= logs["dino_protos_in_use"] <= K + 1e-3
+
+    # a teacher that sends every token to one prototype reads as ~1 prototype in use
+    trainer._t_usage = None
+    one_hot = torch.full((6, K), -1e4); one_hot[:, 3] = 1e4
+    s = trainer._teacher_stats([one_hot], [torch.ones(6, dtype=torch.bool)])
+    assert s["dino_teacher_unique"] == 1 and s["dino_protos_in_use"] < 1.01

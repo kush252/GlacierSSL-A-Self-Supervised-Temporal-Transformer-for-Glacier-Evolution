@@ -209,6 +209,23 @@ In parallel (separate conversation), the event-labelling pipeline was built in
   backbone gnorm 1–3; `head2 avg` stayed slightly ABOVE `const` all epoch
   (0.148 vs 0.143 at step 330). Head 2 is not learning yet. Recheck after epoch 2–3.
 
+### 2026-12-06 → 12-08: Run 4 attempt 3 (stopped by hand at step 630) and DINO diagnostics
+- Crash fix confirmed: `epoch 0 done (step 336)` written. Balancer lifted `w_dist` to
+  0.6–2.9 once DINO's gradient grew (from step ~355).
+- DINO left chance at ~step 380 and swung between ~1 and ~8.6 per batch (0.95 at 595,
+  1.09 with gnorm 0.030 at 605). Ambiguous: sharp-teacher learning, or the start of a
+  dominant-prototype collapse (loss → 0, gradient → 0), which the old detector (pinned at
+  log K) cannot see.
+- Head 2 stayed 2–4% above the constant guess through step 630, even while boosted.
+  Run 3's window8 eval already showed why this is likely the task, not a bug: a ridge
+  probe on appearance-only features (pre-TET `visual_pool`, student or random weights)
+  matches the median-gap guess (0.357 vs 0.366 yr), while date-visible features give
+  0.061. No Head 2 change made; Run 4's eval (with the `pretrained` baseline) decides.
+- Added: teacher entropy (`dino_teacher_entropy`), distinct argmax prototypes per batch,
+  and `dino_protos_in_use` = exp(entropy of a ~100-step EMA of mean teacher probs). Log
+  line shows `t_ent` and `protos`; a `COLLAPSE (dominant prototype)` warning fires when
+  protos < 4 for 3 consecutive logs after step 200.
+
 ---
 
 ## 4. Git history rewrite (2026-11-10)

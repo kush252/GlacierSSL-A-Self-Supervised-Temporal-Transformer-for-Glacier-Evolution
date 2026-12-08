@@ -153,6 +153,13 @@ class SSLTrainer:
         # (representational collapse); training never recovers on its own.
         self._dino_chance = math.log(int(config.head1.num_prototypes))
         self._collapse_strikes = 0
+        # The OTHER DINO collapse: every input mapped to the same prototype. The loss then
+        # falls towards 0 (not log K) and the backbone gradient vanishes, so it looks like
+        # fast learning. Tell them apart with the teacher's prototype usage over time: an
+        # EMA (~100 steps) of the mean teacher distribution; exp(its entropy) is the
+        # effective number of prototypes in use. Healthy: many; collapsed: ~1.
+        self._t_usage = None
+        self._dominance_strikes = 0
 
     # -- EMA ---------------------------------------------------------------------
     @torch.no_grad()
@@ -215,9 +222,25 @@ class SSLTrainer:
 
         loss = self.head1.loss(student_logits, teacher_logits, student_valid,
                                teacher_valid, teacher_is_global, student_global_index)
+        stats = self._teacher_stats(teacher_logits, teacher_valid)
         self.head1.loss.update_center(teacher_logits, teacher_valid)
         n_valid = int(sum(v.sum() for v in student_valid))
-        return loss, {"n_dino_valid": n_valid}
+        return loss, {"n_dino_valid": n_valid, **stats}
+
+    @torch.no_grad()
+    def _teacher_stats(self, teacher_logits, teacher_valid) -> dict:
+        p = self.head1.loss.teacher_probs_valid(teacher_logits, teacher_valid)
+        if p is None:
+            return {}
+        ent = float(-(p * torch.log(p.clamp_min(1e-12))).sum(-1).mean())
+        uniq = int(p.argmax(-1).unique().numel())
+        mean_p = p.mean(0)
+        self._t_usage = mean_p if self._t_usage is None else (
+            0.99 * self._t_usage + 0.01 * mean_p)
+        u = self._t_usage / self._t_usage.sum()
+        eff = float(torch.exp(-(u * torch.log(u.clamp_min(1e-12))).sum()))
+        return {"dino_teacher_entropy": ent, "dino_teacher_unique": uniq,
+                "dino_teacher_tokens": int(p.shape[0]), "dino_protos_in_use": eff}
 
     def _distance_loss(self, batch, base_out):
         pairs = batch.get("distance_pairs", [])
@@ -431,6 +454,20 @@ class SSLTrainer:
             prev = self._h2_ema.get(key)
             self._h2_ema[key] = val if prev is None else 0.98 * prev + 0.02 * val
 
+    def _check_dominance(self, step: int, protos_in_use) -> None:
+        if protos_in_use is None or step < 200:     # usage EMA needs ~100 steps to fill
+            return
+        if protos_in_use >= 4.0:
+            self._dominance_strikes = 0
+            return
+        self._dominance_strikes += 1
+        if self._dominance_strikes == 3 or self._dominance_strikes % 20 == 0:
+            self.log.warning(
+                "COLLAPSE (dominant prototype): the teacher has used only %.1f effective "
+                "prototypes over the last ~100 steps. A falling dino loss here is NOT "
+                "learning: every input maps to the same output. Stop and resume from an "
+                "earlier checkpoint.", protos_in_use)
+
     @torch.no_grad()
     def _backbone_grad_norm(self) -> float:
         grads = [p.grad.detach().norm() for p in self.student.parameters()
@@ -456,7 +493,7 @@ class SSLTrainer:
                     self.log.info(
                         "step %d | total %.4f | dino %.4f dist %.4f change %.4f | "
                         "gnorm %.3f | pairs %d intervals %d | w_dist %.2f w_change %.2f | "
-                        "head2 avg %.4f vs const %.4f",
+                        "head2 avg %.4f vs const %.4f | t_ent %.2f protos %.0f",
                         step, logs["loss_total"], logs["loss_dino"],
                         logs["loss_distance"], logs["loss_change"],
                         logs["backbone_grad_norm"], logs.get("n_pairs", 0),
@@ -464,8 +501,11 @@ class SSLTrainer:
                         logs.get("w_distance", self.lambda_distance),
                         logs.get("w_change", self.lambda_change),
                         self._h2_ema.get("loss", float("nan")),
-                        self._h2_ema.get("const", float("nan")))
+                        self._h2_ema.get("const", float("nan")),
+                        logs.get("dino_teacher_entropy", float("nan")),
+                        logs.get("dino_protos_in_use", float("nan")))
                     self._check_collapse(logs["loss_dino"])
+                    self._check_dominance(step, logs.get("dino_protos_in_use"))
                 step += 1
             # A checkpoint is ~3 GB (student + teacher + heads + AdamW moments), so one
             # per epoch would exceed a 20 GB working disk well before 20 epochs. Always
