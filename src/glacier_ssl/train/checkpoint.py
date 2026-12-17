@@ -37,5 +37,15 @@ def load_checkpoint(path, student_backbone, teacher_backbone, heads, optimizer=N
         if name in ckpt["heads"]:
             h.load_state_dict(ckpt["heads"][name])
     if optimizer is not None and "optimizer" in ckpt:
+        have = len(ckpt["optimizer"]["param_groups"])
+        want = len(optimizer.param_groups)
+        if have != want:
+            vit = (ckpt.get("config") or {}).get("vit", {}).get("pretrained_ckpt")
+            raise ValueError(
+                f"{path}: checkpoint optimizer has {have} parameter group(s), this run "
+                f"has {want}. A pretrained-ViT run uses 2 groups (slower ViT LR), a "
+                f"from-scratch run 1. The checkpoint was trained with "
+                f"vit.pretrained_ckpt={vit!r}, so it is most likely from a different "
+                f"run (e.g. Run 3) than the one you meant to resume.")
         optimizer.load_state_dict(ckpt["optimizer"])
     return ckpt.get("step", 0)
