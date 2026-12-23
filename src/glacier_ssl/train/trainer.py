@@ -23,6 +23,7 @@ through autocast+DataParallel runners that share the same parameters.
 from __future__ import annotations
 
 import math
+import time
 from pathlib import Path
 
 import torch
@@ -477,12 +478,20 @@ class SSLTrainer:
         return float(torch.norm(torch.stack(grads)))
 
     # -- epoch loop --------------------------------------------------------------
-    def fit(self, loader, epochs: int, start_epoch: int = 0, start_step: int = 0):
+    def fit(self, loader, epochs: int, start_epoch: int = 0, start_step: int = 0,
+            deadline: float | None = None):
         """``epochs`` is always the TOTAL target, so the EMA/momentum schedule stays on
-        the same curve when a run is resumed partway through."""
+        the same curve when a run is resumed partway through.
+
+        ``deadline`` (a ``time.time()`` value) stops training cleanly after the last epoch
+        that fits: after each saved epoch, the next one starts only if the slowest epoch so
+        far (plus 10%) still ends before the deadline. Used for Kaggle commit runs, which
+        are killed at 12 h; the run is then resumed from ``ckpt_latest.pt``."""
         total_steps = max(1, epochs * len(loader))
         step = start_step
+        slowest = 0.0
         for epoch in range(start_epoch, epochs):
+            t_epoch = time.time()
             dataset = getattr(loader, "dataset", None)   # plain iterables are fine too
             if hasattr(dataset, "set_epoch"):
                 dataset.set_epoch(epoch)
@@ -520,5 +529,12 @@ class SSLTrainer:
                                 self.teacher, heads, self.optimizer, self.cfg,
                                 extra={"epoch": epoch})
             self.log.info("epoch %d done (step %d) -> ckpt_latest.pt", epoch, step)
+            slowest = max(slowest, time.time() - t_epoch)
+            if (deadline is not None and epoch + 1 < epochs
+                    and time.time() + 1.1 * slowest > deadline):
+                self.log.info("time budget reached: stopping after epoch %d (step %d); "
+                              "resume from ckpt_latest.pt to continue (%d epochs left)",
+                              epoch, step, epochs - epoch - 1)
+                break
         self.metrics.close()
         return step

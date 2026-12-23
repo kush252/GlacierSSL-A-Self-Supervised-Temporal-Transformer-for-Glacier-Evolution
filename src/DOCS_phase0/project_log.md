@@ -226,6 +226,68 @@ In parallel (separate conversation), the event-labelling pipeline was built in
   line shows `t_ent` and `protos`; a `COLLAPSE (dominant prototype)` warning fires when
   protos < 4 for 3 consecutive logs after step 200.
 
+### 2026-12-08 → 12-21: Run 4 checkpoint after 4 epochs (step 1344)
+- Trained at commit `3429653` from Prithvi; 4 epochs in one clean stretch (no gaps in
+  `metrics.jsonl`). Later sessions kept timing out on inactivity, so training paused here.
+  Local copy: `src/output/kaggleoutput/checkpoint4/` (`step` 1344, 2 param groups).
+- Stable: no NaN, no collapse warning, LR reached 2e-4, backbone grad norm 2.1 → 0.7.
+- DINO: 8.87 (ep 0) → 6.05 → 5.42 → 5.47, so it plateaued from epoch 2. `protos` fell from
+  ~7700 to ~400 and held there: a healthy number of prototypes over ~200 glaciers. Per batch
+  (2 glaciers, ~18 teacher tokens) the teacher picks 1.5–3.7 distinct prototypes, as
+  expected when views of one glacier agree. Teacher entropy is bimodal: about 19% of batches
+  are sharp (entropy ~1.4, loss < 3) and 35% near uniform (entropy ~8, loss > 7).
+- Head 2 = constant guess: loss / const ≈ 1.00 in every epoch (MAE 0.986 vs 0.9997 yr).
+  This matches Run 3's evidence that elapsed time is hard to decode without dates.
+- Head 3: InfoNCE loss 0.63 → 0.49 (0.42 in the last 112 steps), accuracy 0.75 → 0.77.
+  Accuracy was already 0.88 at step 0, so the in-batch task is easy.
+- Balancer: `w_distance` peaked ~1.1 and is back at the 0.5 floor; `w_change` stayed at 0.5.
+- Next: evaluate this checkpoint (full36 + window8, with the `pretrained` baseline) before
+  spending ~14 h on the remaining 16 epochs.
+
+### 2026-12-21 → 12-23: Run 4 (step 1344) evaluation, Kaggle commit run
+- Notebook `src/notebooks/kaggle_eval_run4.ipynb` (Save & Run All). Headlines:
+  `src/artifacts/eval/kaggle_run4/results_index.jsonl` (zips with figures still on Kaggle).
+- **Head 2 has no signal, for any encoder.** Probes on the time-blind features give the same
+  MAE for the student, random weights and Prithvi: 0.354/0.354/0.352 yr (window8) and
+  1.69/1.69/1.68 yr (full36). Head 2 predicts about a constant: Spearman 0.03 (window8) and
+  0.02 (full36). Even raw-pixel change between same-season scenes barely tracks the gap
+  (ρ = 0.07). Run 3's Spearman of 0.48 came from the time encodings it could still see
+  before the firewall. Conclusion: elapsed time is not visible in appearance at this scale.
+  More epochs will not fix it.
+- **Embeddings organise by state/season, not glacier identity.** Same-season state
+  retrieval, full36 top-1: student 0.65, Run 3 0.51, random 0.32, Prithvi 0.02, raw pixels
+  0.73. Identity P@1: student 0.11, random 0.13, Run 3 0.39, raw pixels 0.95. The
+  `pretrained`/`random` baselines are dominated by the date encodings passing through an
+  untrained TET (gap Spearman 0.97/0.61), so they are not clean appearance baselines.
+- Geographic / latitude probes: best of all models at window8 (0.82 / 0.75), below the
+  baselines at full36 (0.64 / 0.65). Robustness is much better than Run 3: drift with 75%
+  of timestamps dropped is 0.02 vs 0.17.
+- **Context-span regime jump (full36 sequence-length test):** windows of 2–8 contiguous
+  timestamps give drift ≈ 0.8–1.1 against the full-sequence embedding; 12+ give ≈ 0.01.
+  The eval code treats all lengths alike.
+- **Controlled test (CPU, 6 test glaciers, step-1344 student):** the switch depends on the
+  time SPAN, not the number of timestamps. Drift vs full36: 4 timestamps over the whole
+  record 0.02; 8 over 12 slots (2.75 y) 0.005; 9 contiguous (1.99 y) 0.76; 10 contiguous
+  (2.31 y) 0.05. The switch is at about 2 years.
+- Cause: `_sample_window_indices` drew sparse windows from the WHOLE record. A window of
+  6–8 timestamps spanned 2–3 years in only 0.1% of draws (real manifest, 6000 draws), so
+  the TET learned two regimes: contiguous (< ~2 y) and spread-out.
+
+### 2026-12-23: sampler fix + time-budgeted training for Kaggle commit runs
+- `sampling.window.sparse_span: subrange` (new default): a sparse window covers a random
+  block of the record, sized uniformly from the window length to the whole record, with
+  both block ends kept. Windows of 6–8 timestamps spanning 2–3 y: 0.1% → 5.4%; spanning
+  1.8–4 y: 7% → 19%. `full` keeps the Run 4 behaviour as an ablation row.
+- `train.py --time-budget-hours H`: after each saved epoch, the next one starts only if
+  1.1× the slowest epoch still fits, so a Kaggle commit run (killed at 12 h) always ends
+  on a saved checkpoint. A checkpoint already at the final epoch exits without training.
+- Notebooks: `src/notebooks/kaggle_train_run4.ipynb` (resume the newest Run 4 checkpoint
+  among the inputs; two commits for the remaining 16 epochs) and
+  `src/notebooks/kaggle_eval_run4.ipynb`.
+- Tests: 84 passed; verify_system 59/59 on CPU.
+- Run 4 continues from step 1344 with the new sampler, so epochs 0–3 used `full` and
+  epochs 4+ use `subrange`. Record this in the paper's training details.
+
 ---
 
 ## 4. Git history rewrite (2026-11-10)

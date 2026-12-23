@@ -106,6 +106,23 @@ def test_ckpt_every_writes_milestones(tmp_path):
     assert not (tmp_path / "ckpt_epoch2.pt").exists()
 
 
+def test_time_budget_stops_after_a_saved_epoch(tmp_path):
+    """A deadline that cannot fit another epoch stops cleanly after the current one, with
+    its checkpoint written; no deadline trains every epoch."""
+    import time
+    from glacier_ssl.train.checkpoint import load_checkpoint
+    cfg = small_config()
+    batches = [_synthetic_batch(cfg), _synthetic_batch(cfg)]
+    trainer = SSLTrainer(cfg, output_dir=tmp_path / "a", device="cpu")
+    step = trainer.fit(batches, epochs=4, deadline=time.time() - 1.0)
+    assert step == len(batches)                       # stopped after epoch 0
+    heads = {"head1": trainer.head1, "head2": trainer.head2, "head3": trainer.head3}
+    assert load_checkpoint(tmp_path / "a" / "ckpt_latest.pt", trainer.student,
+                           trainer.teacher, heads, trainer.optimizer) == len(batches)
+    t2 = SSLTrainer(cfg, output_dir=tmp_path / "b", device="cpu")
+    assert t2.fit(batches, epochs=2, deadline=time.time() + 3600) == 2 * len(batches)
+
+
 def test_teacher_is_ema_only(tmp_path):
     cfg = small_config()
     trainer = SSLTrainer(cfg, output_dir=tmp_path, device="cpu")

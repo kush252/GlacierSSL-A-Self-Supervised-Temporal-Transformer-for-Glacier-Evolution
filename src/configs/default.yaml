@@ -50,6 +50,11 @@ sampling:
     # dynamics; sparse ones let Heads 2 and 3 see multi-year intervals at the same T
     # (memory) budget. 0 = contiguous only (the original behaviour).
     sparse_prob: 0.5
+    # Stretch a sparse window covers. subrange = a random block of the record, sized
+    # uniformly from the window length to the whole record, so spans vary smoothly.
+    # full = always the whole record (Run 4): bimodal spans, which taught the TET two
+    # separate context regimes (see project_log, Run 4 evaluation).
+    sparse_span: subrange
   global_scale: [0.4, 1.0]   # EXPERIMENT: crop scale range for global views
   local_scale: [0.1, 0.4]    # EXPERIMENT: crop scale range for local views
   global_crop_size: 512      # resized to ViT image size

@@ -54,7 +54,11 @@ def main() -> None:
     ap.add_argument("--device", default="auto")
     ap.add_argument("--resume", default=None,
                     help="path to a ckpt_latest.pt to continue from (session caps)")
+    ap.add_argument("--time-budget-hours", type=float, default=None,
+                    help="stop cleanly after the last epoch that fits in this many hours "
+                         "from launch (Kaggle commit runs are killed at 12 h)")
     args = ap.parse_args()
+    deadline = time.time() + 3600 * args.time_budget_hours if args.time_budget_hours else None
 
     cfg = load_config(args.config)
     if args.epochs is not None:
@@ -94,8 +98,12 @@ def main() -> None:
         log.info("Resumed from %s at step %d -> starting epoch %d/%d",
                  args.resume, start_step, start_epoch, int(cfg.train.epochs))
 
+    if start_epoch >= int(cfg.train.epochs):
+        log.info("Checkpoint already at epoch %d of %d: nothing to train.",
+                 start_epoch, int(cfg.train.epochs))
+        return
     trainer.fit(loader, epochs=int(cfg.train.epochs),
-                start_epoch=start_epoch, start_step=start_step)
+                start_epoch=start_epoch, start_step=start_step, deadline=deadline)
     log.info("Training complete.")
 
 

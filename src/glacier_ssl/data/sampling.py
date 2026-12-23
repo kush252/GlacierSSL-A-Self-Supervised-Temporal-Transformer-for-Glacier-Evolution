@@ -128,6 +128,18 @@ class WindowSampler:
         # see the multi-year intervals over which glacier evolution happens. Sparse windows
         # decouple the number of timestamps from the time span they cover.
         self.sparse_prob = float(w.get("sparse_prob", 0.0) or 0.0)
+        # Which stretch of the record a sparse window covers:
+        #   "subrange" - a random block of consecutive observations whose size is uniform
+        #                between the window length and the whole record, so spans vary
+        #                smoothly from a contiguous run up to the full record.
+        #   "full"     - the whole record every time (Run 4 behaviour). Training spans
+        #                were then bimodal (< ~1.75 y or the full record), and the TET
+        #                learned two context regimes: embeddings from 2-8 contiguous
+        #                timestamps barely matched the full-sequence ones.
+        self.sparse_span = str(w.get("sparse_span", "subrange") or "subrange")
+        if self.sparse_span not in ("subrange", "full"):
+            raise ValueError(f"sampling.window.sparse_span must be 'subrange' or 'full', "
+                             f"got {self.sparse_span!r}")
         s = config.sampling
         self.image_size = int(config.data.image_size)
         self.global_scale = tuple(s.global_scale)
@@ -170,7 +182,16 @@ class WindowSampler:
         # `sparse_prob > 0` is checked first so the RNG stream (and every existing
         # contiguous window) is unchanged when the option is off.
         if self.sparse_prob > 0 and rng.random() < self.sparse_prob:
-            return sorted(int(i) for i in rng.choice(n_obs, size=length, replace=False))
+            if self.sparse_span == "full" or length < 2:
+                return sorted(int(i) for i in rng.choice(n_obs, size=length, replace=False))
+            # Block of m consecutive observations, m uniform in [length, n_obs]. Both block
+            # ends are kept, so the window's span IS the block's span; the remaining
+            # length-2 timestamps are drawn inside it. m == length gives a contiguous run.
+            m = int(rng.integers(length, n_obs + 1))
+            first = int(rng.integers(0, n_obs - m + 1))
+            last = first + m - 1
+            inner = rng.choice(np.arange(first + 1, last), size=length - 2, replace=False)
+            return sorted([first, last, *(int(i) for i in inner)])
         start = int(rng.integers(0, n_obs - length + 1))
         return list(range(start, start + length))
 

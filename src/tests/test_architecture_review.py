@@ -113,17 +113,17 @@ def _seq(n=36):
     return GlacierSequence("G", "r", "train", 1.0, (0.0, 0.0), obs)
 
 
-def _window_cfg(sparse_prob):
+def _window_cfg(sparse_prob, sparse_span="subrange"):
     return small_config(sampling={"window": {
         "min_length": 8, "max_length": 8, "short_max": 4, "medium_max": 8,
         "length_bucket_freq": {"short": 0.34, "medium": 0.33, "long": 0.33},
-        "sparse_prob": sparse_prob}})
+        "sparse_prob": sparse_prob, "sparse_span": sparse_span}})
 
 
 def test_sparse_windows_span_years_at_fixed_length():
     seq = _seq(36)
     contiguous = WindowSampler(_window_cfg(0.0))
-    sparse = WindowSampler(_window_cfg(1.0))
+    sparse = WindowSampler(_window_cfg(1.0, "full"))
     spans_c, spans_s = [], []
     for seed in range(30):
         c = contiguous.sample(seq, seed)
@@ -136,6 +136,34 @@ def test_sparse_windows_span_years_at_fixed_length():
         spans_s.append(s.span_years)
     assert max(spans_c) < 2.0                    # 8 seasonal steps cannot exceed ~1.75 y
     assert np.mean(spans_s) > 5.0                # sparse windows reach multi-year gaps
+
+
+def test_subrange_sparse_windows_cover_spans_smoothly():
+    """`sparse_span: subrange` must fill the gap between contiguous (< 2 y) and
+    whole-record (~8.75 y) spans instead of producing only those two regimes."""
+    seq = _seq(36)                                   # 36 seasonal steps = 8.75 y record
+    sampler = WindowSampler(_window_cfg(1.0, "subrange"))
+    full = WindowSampler(_window_cfg(1.0, "full"))
+    spans, spans_full = [], []
+    for seed in range(400):
+        s = sampler.sample(seq, seed)
+        assert len(s.obs_indices) == 8                                  # same memory budget
+        assert s.obs_indices == sorted(set(s.obs_indices))              # chronological, unique
+        assert 0 <= s.obs_indices[0] and s.obs_indices[-1] < 36
+        spans.append(s.span_years)
+        spans_full.append(full.sample(seq, seed).span_years)
+    spans, spans_full = np.array(spans), np.array(spans_full)
+    # 2-4 y: longer than any contiguous 8-step window, rarely reached by whole-record draws
+    assert ((spans >= 2.0) & (spans < 4.0)).mean() > 0.2             # common now...
+    assert ((spans_full >= 2.0) & (spans_full < 4.0)).mean() < 0.05  # ...not before
+    assert spans.min() < 2.0 and spans.max() > 8.0   # both extremes still reached
+    # span tracks the block: roughly uniform from the contiguous span to the full record
+    assert 3.5 < spans.mean() < 6.5
+
+
+def test_sparse_span_rejects_unknown_mode():
+    with pytest.raises(ValueError):
+        WindowSampler(_window_cfg(1.0, "everything"))
 
 
 def test_sparse_prob_zero_reproduces_original_windows():
