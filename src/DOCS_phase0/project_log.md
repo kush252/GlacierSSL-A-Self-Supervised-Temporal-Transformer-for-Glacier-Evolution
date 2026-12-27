@@ -288,6 +288,58 @@ In parallel (separate conversation), the event-labelling pipeline was built in
 - Run 4 continues from step 1344 with the new sampler, so epochs 0–3 used `full` and
   epochs 4+ use `subrange`. Record this in the paper's training details.
 
+### 2026-12-24 → 12-26: Run 4 commit 1 (epochs 4–14, step 1344 → 5040)
+- Ran in 10.25 h (~53 min/epoch); the time budget stopped it cleanly after epoch 14.
+  5 epochs left (15–19). The epoch-14 checkpoint is kept in this Kaggle version's Output.
+
+| epoch | dino | t_ent | protos | head2/const | change | infonce_acc |
+|---|---|---|---|---|---|---|
+| 4 | 6.93 | 6.71 | 2475 | 1.000 | 0.455 | 0.784 |
+| 5 | 7.59 | 7.38 | 4809 | 1.004 | 0.440 | 0.786 |
+| 6 | 7.15 | 6.95 | 4073 | 1.000 | 0.419 | 0.787 |
+| 7 | 6.39 | 6.16 | 2345 | 0.993 | 0.415 | 0.790 |
+| 8 | 5.43 | 5.17 | 1016 | 0.996 | 0.405 | 0.806 |
+| 9 | 4.83 | 4.56 | 526 | 0.981 | 0.395 | 0.806 |
+| 10 | 4.54 | 4.25 | 385 | 0.993 | 0.379 | 0.818 |
+| 11 | 4.35 | 4.02 | 327 | 0.971 | 0.367 | 0.828 |
+| 12 | 4.14 | 3.84 | 283 | 0.967 | 0.349 | 0.842 |
+| 13 | 3.98 | 3.66 | 245 | 0.972 | 0.339 | 0.838 |
+| 14 | 3.82 | 3.51 | 219 | 0.980 | 0.330 | 0.847 |
+
+- The sampler switch at epoch 4 pushed DINO back up (protos 440 → 4809 at epoch 5), then it
+  re-sharpened steadily. Teacher entropy is no longer bimodal. DINO loss minus teacher
+  entropy (the student–teacher KL) stays ~0.3, so the student tracks the teacher.
+- **Watch:** prototype use is still falling (219, below epoch 3's 440). This is not a
+  full collapse (exp(3.5) ≈ 33 effective prototypes per sample), but if the final
+  evaluation is worse than step 1344, also evaluate the epoch-14 checkpoint.
+- Head 2 is below the constant for the first time (0.97–0.98), but only by 2–3%.
+- Head 3 improves steadily: change loss 0.455 → 0.330, InfoNCE acc 0.78 → 0.85.
+
+### 2026-12-26 → 12-28: Run 4 commit 2 (epochs 15–19, step 5040 → 6720): training complete
+
+| epoch | dino | t_ent | protos | head2/const | change | infonce_acc |
+|---|---|---|---|---|---|---|
+| 15 | 3.73 | 3.41 | 200 | 0.957 | 0.478 | 0.756 |
+| 16 | 3.70 | 3.35 | 184 | 0.969 | 0.463 | 0.771 |
+| 17 | 3.65 | 3.34 | 189 | 0.957 | 0.431 | 0.774 |
+| 18 | 3.60 | 3.30 | 185 | 0.978 | 0.433 | 0.785 |
+| 19 | 3.64 | 3.33 | 178 | 0.958 | 0.430 | 0.786 |
+
+- **Restart dip in Head 3:** change loss 0.330 → 0.478 and InfoNCE acc 0.847 → 0.756 across
+  the epoch 14 → 15 restart, recovering only to 0.430 / 0.786 by epoch 19. DINO continued
+  smoothly. Not explained by the checkpoint: models, heads (incl. the DINO center),
+  optimizer and step are all restored, and data windows are seeded by epoch. Only the
+  grad-norm EMA and the AMP GradScaler reset, and both recover within tens of steps. No
+  dip at the first restart (epoch 3 → 4). Open: inspect the per-step logs of both commits
+  (bundled by the final eval notebook) around step 5040.
+- Head 2 settles at 0.96–0.98 of the constant. Prototypes in use flatten at ~180.
+- Both epoch 14 (step 5040) and epoch 19 (step 6720) are evaluated, since Head 3 was
+  better at epoch 14.
+- New: `src/scripts/eval_regime.py` (the window-span regime test as a script, replacing the
+  scratch version) and `src/notebooks/kaggle_eval_final.ipynb` (full suite on every new
+  Run 4 checkpoint attached; regime test on all of them incl. step 1344; bundles the
+  training logs).
+
 ---
 
 ## 4. Git history rewrite (2026-11-10)
