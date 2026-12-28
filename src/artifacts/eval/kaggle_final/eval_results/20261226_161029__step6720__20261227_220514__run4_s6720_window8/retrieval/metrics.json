@@ -1,0 +1,74 @@
+{
+  "student": {
+    "identity": {
+      "P@1": 0.06437950021177467,
+      "P@5": 0.027615417196103352,
+      "mAP": 0.023894638709571377,
+      "chance_P@1": 0.00247103311446067,
+      "n_queries": 2361
+    },
+    "state": {
+      "top1_same_season": 0.5012964563526361,
+      "chance_same_season": 0.1441906408198543,
+      "hit@1_same_season_adjacent_year": 0.5888324873096447,
+      "chance_adjacent_year": 0.1693691080493111,
+      "median_top1_time_offset_yr": 0.9418399930000305,
+      "mean_candidate_time_offset_yr": 0.7315798856852481,
+      "n_queries": 2314
+    }
+  },
+  "random": {
+    "identity": {
+      "P@1": 0.1084286319356205,
+      "P@5": 0.05328250741211352,
+      "mAP": 0.048659545081621285,
+      "chance_P@1": 0.00247103311446067,
+      "n_queries": 2361
+    },
+    "state": {
+      "top1_same_season": 0.28262748487467587,
+      "chance_same_season": 0.1441906408198543,
+      "hit@1_same_season_adjacent_year": 0.3319796954314721,
+      "chance_adjacent_year": 0.1693691080493111,
+      "median_top1_time_offset_yr": 0.5065127611160278,
+      "mean_candidate_time_offset_yr": 0.7315798856852481,
+      "n_queries": 2314
+    }
+  },
+  "pretrained": {
+    "identity": {
+      "P@1": 0.08343922066920796,
+      "P@5": 0.034646336298178745,
+      "mAP": 0.030578351500023856,
+      "chance_P@1": 0.00247103311446067,
+      "n_queries": 2361
+    },
+    "state": {
+      "top1_same_season": 0.028089887640449437,
+      "chance_same_season": 0.1441906408198543,
+      "hit@1_same_season_adjacent_year": 0.03299492385786802,
+      "chance_adjacent_year": 0.1693691080493111,
+      "median_top1_time_offset_yr": 0.22724628448486328,
+      "mean_candidate_time_offset_yr": 0.7315798856852481,
+      "n_queries": 2314
+    }
+  },
+  "raw pixels (32x32)": {
+    "identity": {
+      "P@1": 0.7797543413807708,
+      "P@5": 0.4204997882253283,
+      "mAP": 0.3825904329408771,
+      "chance_P@1": 0.00247103311446067,
+      "n_queries": 2361
+    },
+    "state": {
+      "top1_same_season": 0.49006050129645634,
+      "chance_same_season": 0.1441906408198543,
+      "hit@1_same_season_adjacent_year": 0.5756345177664974,
+      "chance_adjacent_year": 0.1693691080493111,
+      "median_top1_time_offset_yr": 0.9418399930000305,
+      "mean_candidate_time_offset_yr": 0.7315798856852481,
+      "n_queries": 2314
+    }
+  }
+}

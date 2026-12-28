@@ -1,0 +1,129 @@
+{
+  "ckpt": "/kaggle/input/datasets/thorfromasgard/glacier-ssl-checkpoints-run4/ckpt_latest.pt",
+  "step": 1344,
+  "backbone": "student",
+  "n_glaciers": 40,
+  "conditions": [
+    {
+      "condition": "contiguous T=4",
+      "n": 40,
+      "drift_mean": 0.9832903012633324,
+      "drift_median": 0.999588131904602,
+      "span_yr": 0.7791398957371711
+    },
+    {
+      "condition": "contiguous T=6",
+      "n": 40,
+      "drift_mean": 0.8511797241866589,
+      "drift_median": 0.8537515997886658,
+      "span_yr": 1.293592604994774
+    },
+    {
+      "condition": "contiguous T=8",
+      "n": 40,
+      "drift_mean": 0.7665259256958962,
+      "drift_median": 0.7839471697807312,
+      "span_yr": 1.7641703844070435
+    },
+    {
+      "condition": "contiguous T=9",
+      "n": 40,
+      "drift_mean": 0.6089371562004089,
+      "drift_median": 0.5716927349567413,
+      "span_yr": 2.0347440510988237
+    },
+    {
+      "condition": "contiguous T=10",
+      "n": 40,
+      "drift_mean": 0.10514600977767259,
+      "drift_median": 0.034934574738144875,
+      "span_yr": 2.296624851226807
+    },
+    {
+      "condition": "contiguous T=12",
+      "n": 40,
+      "drift_mean": 0.005600832778145559,
+      "drift_median": 0.0035678123822435737,
+      "span_yr": 2.758852034807205
+    },
+    {
+      "condition": "contiguous T=16",
+      "n": 40,
+      "drift_mean": 0.013103092741221189,
+      "drift_median": 0.012375636026263237,
+      "span_yr": 3.7325886607170107
+    },
+    {
+      "condition": "whole-record T=4",
+      "n": 40,
+      "drift_mean": 0.022966331988573074,
+      "drift_median": 0.019268468022346497,
+      "span_yr": 8.813938784599305
+    },
+    {
+      "condition": "whole-record T=8",
+      "n": 40,
+      "drift_mean": 0.011491322144865989,
+      "drift_median": 0.008274618536233902,
+      "span_yr": 8.813938784599305
+    },
+    {
+      "condition": "whole-record T=12",
+      "n": 40,
+      "drift_mean": 0.0061536903045634975,
+      "drift_median": 0.004454259993508458,
+      "span_yr": 8.813938784599305
+    },
+    {
+      "condition": "T=8 over 12 slots",
+      "n": 40,
+      "drift_mean": 0.005364606156945229,
+      "drift_median": 0.005012620240449905,
+      "span_yr": 2.758852034807205
+    },
+    {
+      "condition": "T=8 over 20 slots",
+      "n": 40,
+      "drift_mean": 0.050088428519666196,
+      "drift_median": 0.04739804193377495,
+      "span_yr": 4.76717517375946
+    }
+  ],
+  "by_span": [
+    {
+      "span_yr": "0-1",
+      "n": 40,
+      "drift_mean": 0.9832903012633324
+    },
+    {
+      "span_yr": "1-1.5",
+      "n": 40,
+      "drift_mean": 0.8511797241866589
+    },
+    {
+      "span_yr": "1.5-2",
+      "n": 52,
+      "drift_mean": 0.7692988721223978
+    },
+    {
+      "span_yr": "2-2.5",
+      "n": 68,
+      "drift_mean": 0.28265915171462386
+    },
+    {
+      "span_yr": "2.5-3",
+      "n": 80,
+      "drift_mean": 0.0054827194675453935
+    },
+    {
+      "span_yr": "3-4",
+      "n": 40,
+      "drift_mean": 0.013103092741221189
+    },
+    {
+      "span_yr": ">=4",
+      "n": 160,
+      "drift_mean": 0.02267494323941719
+    }
+  ]
+}

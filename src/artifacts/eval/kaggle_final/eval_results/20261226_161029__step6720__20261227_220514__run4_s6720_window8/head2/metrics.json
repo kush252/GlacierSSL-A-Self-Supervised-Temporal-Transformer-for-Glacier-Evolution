@@ -1,0 +1,159 @@
+{
+  "mae_years": 0.42393887976888955,
+  "mae_ci": [
+    0.4188533818427168,
+    0.4294986400448534
+  ],
+  "rmse_years": 0.5047877254172377,
+  "spearman": 0.061067350856966005,
+  "n_pairs": 6893,
+  "n_glaciers": 366,
+  "mae_by_gap_range": {
+    "<0.5": 0.6181332072136934,
+    "0.5-1": 0.2037163543137497,
+    "1-2": 0.4768299945400893,
+    "2-4": null,
+    ">=4": null
+  },
+  "best_metadata_baseline_mae": 0.09434707171973317,
+  "probe_mae": {
+    "ridge probe [student] timestamp_out": 0.3505794547514898,
+    "ridge probe [student] timestamp_out_blind": 0.35391427926520524,
+    "ridge probe [student] visual_pool": 0.35621325575633095,
+    "ridge probe [random] timestamp_out": 0.07170236007687981,
+    "ridge probe [random] timestamp_out_blind": 0.35415447728968563,
+    "ridge probe [random] visual_pool": 0.3579518216749162,
+    "ridge probe [pretrained] timestamp_out": 0.029453470827397042,
+    "ridge probe [pretrained] timestamp_out_blind": 0.35242450695199845,
+    "ridge probe [pretrained] visual_pool": 0.3553290839842787
+  },
+  "pair_order_max_abs_diff": 2.384185791015625e-07,
+  "all_predictors": [
+    {
+      "predictor": "Head 2 (trained, student)",
+      "features": "time-blind TET (firewall)",
+      "n_pairs": 6893,
+      "MAE_yr": 0.42393887976888955,
+      "MAE_95CI": "[0.419, 0.429]",
+      "RMSE_yr": 0.5047877254172377,
+      "Spearman": 0.061067350856966005
+    },
+    {
+      "predictor": "metadata: train-mean gap",
+      "features": "metadata only (no images, no true gap)",
+      "n_pairs": 6893,
+      "MAE_yr": 0.37172719137672433,
+      "MAE_95CI": "[0.369, 0.374]",
+      "RMSE_yr": 0.4492983786156254,
+      "Spearman": null
+    },
+    {
+      "predictor": "metadata: train-median gap",
+      "features": "metadata only (no images, no true gap)",
+      "n_pairs": 6893,
+      "MAE_yr": 0.3664128267101927,
+      "MAE_95CI": "[0.363, 0.369]",
+      "RMSE_yr": 0.45223733661772203,
+      "Spearman": null
+    },
+    {
+      "predictor": "metadata: linear(index diff, length, season diff)",
+      "features": "metadata only (no images, no true gap)",
+      "n_pairs": 6893,
+      "MAE_yr": 0.09467430698638844,
+      "MAE_95CI": "[0.093, 0.096]",
+      "RMSE_yr": 0.11459689051617959,
+      "Spearman": 0.9579239360957343
+    },
+    {
+      "predictor": "metadata: boosted trees(index diff, length, season diff)",
+      "features": "metadata only (no images, no true gap)",
+      "n_pairs": 6893,
+      "MAE_yr": 0.09434707171973317,
+      "MAE_95CI": "[0.093, 0.096]",
+      "RMSE_yr": 0.11414967704251153,
+      "Spearman": 0.9579239360957343
+    },
+    {
+      "predictor": "ridge probe [student] timestamp_out",
+      "features": "post-TET (dates visible to TET)",
+      "n_pairs": 6893,
+      "MAE_yr": 0.3505794547514898,
+      "MAE_95CI": "[0.345, 0.355]",
+      "RMSE_yr": 0.4400216668828934,
+      "Spearman": 0.2645600680907499
+    },
+    {
+      "predictor": "ridge probe [student] timestamp_out_blind",
+      "features": "post-TET, time-blind (firewall)",
+      "n_pairs": 6893,
+      "MAE_yr": 0.35391427926520524,
+      "MAE_95CI": "[0.350, 0.357]",
+      "RMSE_yr": 0.43920080866261313,
+      "Spearman": 0.2258318825225286
+    },
+    {
+      "predictor": "ridge probe [student] visual_pool",
+      "features": "pre-TET appearance only",
+      "n_pairs": 6893,
+      "MAE_yr": 0.35621325575633095,
+      "MAE_95CI": "[0.353, 0.359]",
+      "RMSE_yr": 0.44545138525695804,
+      "Spearman": 0.17250352504687547
+    },
+    {
+      "predictor": "ridge probe [random] timestamp_out",
+      "features": "post-TET (dates visible to TET)",
+      "n_pairs": 6893,
+      "MAE_yr": 0.07170236007687981,
+      "MAE_95CI": "[0.069, 0.074]",
+      "RMSE_yr": 0.09589035666556393,
+      "Spearman": 0.976393334299815
+    },
+    {
+      "predictor": "ridge probe [random] timestamp_out_blind",
+      "features": "post-TET, time-blind (firewall)",
+      "n_pairs": 6893,
+      "MAE_yr": 0.35415447728968563,
+      "MAE_95CI": "[0.350, 0.357]",
+      "RMSE_yr": 0.4431925785195238,
+      "Spearman": 0.20131586053747816
+    },
+    {
+      "predictor": "ridge probe [random] visual_pool",
+      "features": "pre-TET appearance only",
+      "n_pairs": 6893,
+      "MAE_yr": 0.3579518216749162,
+      "MAE_95CI": "[0.355, 0.361]",
+      "RMSE_yr": 0.4465470928517212,
+      "Spearman": 0.16686280551858826
+    },
+    {
+      "predictor": "ridge probe [pretrained] timestamp_out",
+      "features": "post-TET (dates visible to TET)",
+      "n_pairs": 6893,
+      "MAE_yr": 0.029453470827397042,
+      "MAE_95CI": "[0.028, 0.031]",
+      "RMSE_yr": 0.03853561433533033,
+      "Spearman": 0.9958208333364901
+    },
+    {
+      "predictor": "ridge probe [pretrained] timestamp_out_blind",
+      "features": "post-TET, time-blind (firewall)",
+      "n_pairs": 6893,
+      "MAE_yr": 0.35242450695199845,
+      "MAE_95CI": "[0.349, 0.356]",
+      "RMSE_yr": 0.44085960027565907,
+      "Spearman": 0.22771217760776963
+    },
+    {
+      "predictor": "ridge probe [pretrained] visual_pool",
+      "features": "pre-TET appearance only",
+      "n_pairs": 6893,
+      "MAE_yr": 0.3553290839842787,
+      "MAE_95CI": "[0.352, 0.358]",
+      "RMSE_yr": 0.44459150752612825,
+      "Spearman": 0.18438137022650572
+    }
+  ]
+}

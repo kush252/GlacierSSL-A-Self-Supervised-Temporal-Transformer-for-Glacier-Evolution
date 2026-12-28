@@ -340,6 +340,40 @@ In parallel (separate conversation), the event-labelling pipeline was built in
   Run 4 checkpoint attached; regime test on all of them incl. step 1344; bundles the
   training logs).
 
+### 2026-12-28: final Run 4 evaluation (step 6720, epoch 19) vs step 1344
+Results in `src/artifacts/eval/kaggle_final/` (epoch 14 was not attached, so not evaluated).
+
+| metric (student) | step 1344 | step 6720 | raw pixels / best baseline |
+|---|---|---|---|
+| Head 2 Spearman, window8 / full36 | 0.03 / 0.02 | 0.06 / 0.03 | n/a |
+| time-blind ridge probe MAE, full36 (yr) | 1.69 | 1.69 | random 1.69 |
+| same-season state retrieval top-1, window8 / full36 | 0.46 / 0.65 | 0.50 / 0.69 | |
+| identity P@1, full36 | 0.11 | 0.14 | random 0.13 |
+| embedding distance vs pixel change (same season, ρ), full36 | 0.72 | 0.76 | |
+| geographic probe, window8 / full36 | 0.82 / 0.64 | 0.73 / 0.60 | random 0.77 / 0.69 |
+| effective rank, full36 | 19.9 | 16.8 | random 61 |
+| η² season within glacier / year within glacier, full36 | 0.41 / 0.02 | 0.45 / 0.01 | |
+
+- Five times more training changed little: slightly better state retrieval and
+  pixel-change tracking; worse geography probes and lower rank. The embedding is
+  organised by season (η² 0.45), with almost no year-to-year component (0.01).
+- Head 2 still carries no time signal. Raw same-season pixel change vs gap is also only
+  ρ 0.07, so elapsed time over a few years may simply not be recoverable from these tiles.
+- **Regime test (40 glaciers):** the fix **softened** the 2-year switch but did not remove it.
+
+| span (yr) | 0–1 | 1–1.5 | 1.5–2 | 2–2.5 | 2.5–3 | 3–4 | ≥4 |
+|---|---|---|---|---|---|---|---|
+| drift, step 1344 (old sampler) | 0.98 | 0.85 | 0.77 | 0.28 | 0.005 | 0.013 | 0.023 |
+| drift, step 6720 (subrange from epoch 4) | 0.84 | 0.75 | 0.64 | 0.47 | 0.089 | 0.008 | 0.023 |
+
+  The cliff at 2.0–2.3 y became a slope over 2–3 y; windows under 2 y still embed very
+  differently from the full record.
+- Restart dip: Head 3 is already at 0.47 in the first 20 steps after the restart (epoch-14
+  mean 0.33), so the change happens at the moment of restart, not gradually. Head 3 has no
+  unsaved state (temperature is config; all layers are in the state dict). Still unexplained.
+  The run-1 per-step log was not attached, so the two sides cannot be compared.
+- LR is warmup then constant (0.0002 on Kaggle); there is no cosine decay.
+
 ---
 
 ## 4. Git history rewrite (2026-11-10)

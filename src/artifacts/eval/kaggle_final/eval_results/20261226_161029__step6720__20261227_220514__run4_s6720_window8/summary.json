@@ -1,0 +1,286 @@
+{
+  "run_name": "20261226_161029__step6720__20261227_220514__run4_s6720_window8",
+  "tests": {
+    "head2": {
+      "headline": {
+        "mae_years": 0.42393887976888955,
+        "mae_ci": [
+          0.4188533818427168,
+          0.4294986400448534
+        ],
+        "rmse_years": 0.5047877254172377,
+        "spearman": 0.061067350856966005,
+        "n_pairs": 6893,
+        "n_glaciers": 366,
+        "mae_by_gap_range": {
+          "<0.5": 0.6181332072136934,
+          "0.5-1": 0.2037163543137497,
+          "1-2": 0.4768299945400893,
+          "2-4": null,
+          ">=4": null
+        },
+        "best_metadata_baseline_mae": 0.09434707171973317,
+        "probe_mae": {
+          "ridge probe [student] timestamp_out": 0.3505794547514898,
+          "ridge probe [student] timestamp_out_blind": 0.35391427926520524,
+          "ridge probe [student] visual_pool": 0.35621325575633095,
+          "ridge probe [random] timestamp_out": 0.07170236007687981,
+          "ridge probe [random] timestamp_out_blind": 0.35415447728968563,
+          "ridge probe [random] visual_pool": 0.3579518216749162,
+          "ridge probe [pretrained] timestamp_out": 0.029453470827397042,
+          "ridge probe [pretrained] timestamp_out_blind": 0.35242450695199845,
+          "ridge probe [pretrained] visual_pool": 0.3553290839842787
+        },
+        "pair_order_max_abs_diff": 2.384185791015625e-07
+      },
+      "notes": ""
+    },
+    "embedding": {
+      "headline": {
+        "student": {
+          "effective_rank": 16.516528745397054,
+          "mean_pairwise_cos": 0.3717585504055023,
+          "eta2_glacier": 0.24072472009315304,
+          "eta2_season": 0.38228259780084484,
+          "eta2_season_within_glacier": 0.4534411807565832,
+          "eta2_year_within_glacier": 0.001283328366904119,
+          "probe_acc": {
+            "season (4)": 0.8515228426395939,
+            "geographic cluster (6)": 0.7326565143824028,
+            "glacier size (area terciles)": 0.40651438240270726,
+            "latitude (terciles)": 0.7153130287648054,
+            "year": 0.9310490693739425
+          }
+        },
+        "random": {
+          "effective_rank": 54.92279781581199,
+          "mean_pairwise_cos": 0.8376632928848267,
+          "eta2_glacier": 0.4565790255574145,
+          "eta2_season": 0.17058539603535627,
+          "eta2_season_within_glacier": 0.274826690048737,
+          "eta2_year_within_glacier": 0.07461754766191164,
+          "probe_acc": {
+            "season (4)": 0.9991539763113367,
+            "geographic cluster (6)": 0.7656514382402707,
+            "glacier size (area terciles)": 0.44754653130287647,
+            "latitude (terciles)": 0.7377326565143824,
+            "year": 1.0
+          }
+        },
+        "pretrained": {
+          "effective_rank": 26.775515523704243,
+          "mean_pairwise_cos": 0.9782610535621643,
+          "eta2_glacier": 0.29437285356638343,
+          "eta2_season": 0.22043476512358973,
+          "eta2_season_within_glacier": 0.2893079055322644,
+          "eta2_year_within_glacier": 0.3760579558927455,
+          "probe_acc": {
+            "season (4)": 1.0,
+            "geographic cluster (6)": 0.7593062605752962,
+            "glacier size (area terciles)": 0.45981387478849406,
+            "latitude (terciles)": 0.7191201353637902,
+            "year": 1.0
+          }
+        }
+      },
+      "notes": ""
+    },
+    "trajectory": {
+      "headline": {
+        "student": {
+          "n_glaciers": 347,
+          "path_ratio": 1.052974416291703,
+          "spearman_gap_all": -0.08335467650804113,
+          "spearman_gap_same_season": -0.09928057553956833,
+          "spearman_pixel_same_season": 0.7241379310344828,
+          "partial_pixel_given_gap": null,
+          "seasonal_over_annual": 6.7109239090212505,
+          "pixel_vs_gap_same_season": -0.04310344827586206
+        },
+        "random": {
+          "n_glaciers": 347,
+          "path_ratio": 0.9543404151347579,
+          "spearman_gap_all": 0.13465185467132598,
+          "spearman_gap_same_season": 0.0345323741007194,
+          "spearman_pixel_same_season": 0.8051724137931034,
+          "partial_pixel_given_gap": null,
+          "seasonal_over_annual": 2.059702576498765,
+          "pixel_vs_gap_same_season": -0.04310344827586206
+        },
+        "pretrained": {
+          "n_glaciers": 347,
+          "path_ratio": 0.5508138128002049,
+          "spearman_gap_all": 0.7932158554269025,
+          "spearman_gap_same_season": 0.47338129496402875,
+          "spearman_pixel_same_season": 0.4293103448275861,
+          "partial_pixel_given_gap": null,
+          "seasonal_over_annual": 0.6955296744759372,
+          "pixel_vs_gap_same_season": -0.04310344827586206
+        }
+      },
+      "notes": ""
+    },
+    "retrieval": {
+      "headline": {
+        "student": {
+          "identity": {
+            "P@1": 0.06437950021177467,
+            "P@5": 0.027615417196103352,
+            "mAP": 0.023894638709571377,
+            "chance_P@1": 0.00247103311446067,
+            "n_queries": 2361
+          },
+          "state": {
+            "top1_same_season": 0.5012964563526361,
+            "chance_same_season": 0.1441906408198543,
+            "hit@1_same_season_adjacent_year": 0.5888324873096447,
+            "chance_adjacent_year": 0.1693691080493111,
+            "median_top1_time_offset_yr": 0.9418399930000305,
+            "mean_candidate_time_offset_yr": 0.7315798856852481,
+            "n_queries": 2314
+          }
+        },
+        "random": {
+          "identity": {
+            "P@1": 0.1084286319356205,
+            "P@5": 0.05328250741211352,
+            "mAP": 0.048659545081621285,
+            "chance_P@1": 0.00247103311446067,
+            "n_queries": 2361
+          },
+          "state": {
+            "top1_same_season": 0.28262748487467587,
+            "chance_same_season": 0.1441906408198543,
+            "hit@1_same_season_adjacent_year": 0.3319796954314721,
+            "chance_adjacent_year": 0.1693691080493111,
+            "median_top1_time_offset_yr": 0.5065127611160278,
+            "mean_candidate_time_offset_yr": 0.7315798856852481,
+            "n_queries": 2314
+          }
+        },
+        "pretrained": {
+          "identity": {
+            "P@1": 0.08343922066920796,
+            "P@5": 0.034646336298178745,
+            "mAP": 0.030578351500023856,
+            "chance_P@1": 0.00247103311446067,
+            "n_queries": 2361
+          },
+          "state": {
+            "top1_same_season": 0.028089887640449437,
+            "chance_same_season": 0.1441906408198543,
+            "hit@1_same_season_adjacent_year": 0.03299492385786802,
+            "chance_adjacent_year": 0.1693691080493111,
+            "median_top1_time_offset_yr": 0.22724628448486328,
+            "mean_candidate_time_offset_yr": 0.7315798856852481,
+            "n_queries": 2314
+          }
+        },
+        "raw pixels (32x32)": {
+          "identity": {
+            "P@1": 0.7797543413807708,
+            "P@5": 0.4204997882253283,
+            "mAP": 0.3825904329408771,
+            "chance_P@1": 0.00247103311446067,
+            "n_queries": 2361
+          },
+          "state": {
+            "top1_same_season": 0.49006050129645634,
+            "chance_same_season": 0.1441906408198543,
+            "hit@1_same_season_adjacent_year": 0.5756345177664974,
+            "chance_adjacent_year": 0.1693691080493111,
+            "median_top1_time_offset_yr": 0.9418399930000305,
+            "mean_candidate_time_offset_yr": 0.7315798856852481,
+            "n_queries": 2314
+          }
+        }
+      },
+      "notes": ""
+    },
+    "robustness": {
+      "headline": {
+        "missing_timestamps": {
+          "dropped 0% (full)": {
+            "drift": 0.0,
+            "seq_drift": 0.0,
+            "mae": 0.42838384390203027
+          },
+          "dropped 10%": {
+            "drift": 0.0017740624498294865,
+            "seq_drift": 0.0019729909596142466,
+            "mae": 0.42785566855215196
+          },
+          "dropped 25%": {
+            "drift": 0.004389777869118698,
+            "seq_drift": 0.004469272682258675,
+            "mae": 0.4314335361801645
+          },
+          "dropped 50%": {
+            "drift": 0.016065974184521686,
+            "seq_drift": 0.012668464151588647,
+            "mae": 0.4267448816476355
+          },
+          "dropped 75%": {
+            "drift": 0.0435835817644188,
+            "seq_drift": 0.02600206469630336,
+            "mae": 0.4586353494736498
+          }
+        },
+        "sequence_length": {
+          "L=2": {
+            "drift": 0.05630422085523605,
+            "seq_drift": 0.02961549662254952,
+            "mae": 0.7038524431494165
+          },
+          "L=3": {
+            "drift": 0.024343150245604683,
+            "seq_drift": 0.018317355336369696,
+            "mae": 0.5474077691220575
+          },
+          "L=4": {
+            "drift": 0.019980391376727337,
+            "seq_drift": 0.015891719911549543,
+            "mae": 0.47162687051887353
+          },
+          "L=6": {
+            "drift": 0.01211210172387419,
+            "seq_drift": 0.0108275018833779,
+            "mae": 0.44142175988991406
+          },
+          "L=8": {
+            "drift": 1.0148898975269215e-08,
+            "seq_drift": 7.732494457347973e-09,
+            "mae": 0.42838378637377683
+          }
+        },
+        "reidentification": {
+          "2": 0.010810810810810811,
+          "3": 0.013513513513513514,
+          "4": 0.02972972972972973
+        },
+        "cloud_observed": {
+          "<5%": 0.41679386818688263,
+          "5-20%": 0.4392008585575714,
+          "20-50%": null,
+          ">=50%": null
+        },
+        "cloud_simulated": {
+          "10% of each image occluded": {
+            "drift": 0.0021930656706293425,
+            "mae": 0.4388942134877046
+          },
+          "25% of each image occluded": {
+            "drift": 0.006304844903449218,
+            "mae": 0.4453947680691878
+          },
+          "50% of each image occluded": {
+            "drift": 0.020604242260257404,
+            "mae": 0.4180163949728012
+          }
+        }
+      },
+      "notes": ""
+    }
+  },
+  "elapsed_seconds": 1281.2
+}

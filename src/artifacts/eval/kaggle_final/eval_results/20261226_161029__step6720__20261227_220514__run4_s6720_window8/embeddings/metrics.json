@@ -1,0 +1,47 @@
+{
+  "student": {
+    "effective_rank": 16.516528745397054,
+    "mean_pairwise_cos": 0.3717585504055023,
+    "eta2_glacier": 0.24072472009315304,
+    "eta2_season": 0.38228259780084484,
+    "eta2_season_within_glacier": 0.4534411807565832,
+    "eta2_year_within_glacier": 0.001283328366904119,
+    "probe_acc": {
+      "season (4)": 0.8515228426395939,
+      "geographic cluster (6)": 0.7326565143824028,
+      "glacier size (area terciles)": 0.40651438240270726,
+      "latitude (terciles)": 0.7153130287648054,
+      "year": 0.9310490693739425
+    }
+  },
+  "random": {
+    "effective_rank": 54.92279781581199,
+    "mean_pairwise_cos": 0.8376632928848267,
+    "eta2_glacier": 0.4565790255574145,
+    "eta2_season": 0.17058539603535627,
+    "eta2_season_within_glacier": 0.274826690048737,
+    "eta2_year_within_glacier": 0.07461754766191164,
+    "probe_acc": {
+      "season (4)": 0.9991539763113367,
+      "geographic cluster (6)": 0.7656514382402707,
+      "glacier size (area terciles)": 0.44754653130287647,
+      "latitude (terciles)": 0.7377326565143824,
+      "year": 1.0
+    }
+  },
+  "pretrained": {
+    "effective_rank": 26.775515523704243,
+    "mean_pairwise_cos": 0.9782610535621643,
+    "eta2_glacier": 0.29437285356638343,
+    "eta2_season": 0.22043476512358973,
+    "eta2_season_within_glacier": 0.2893079055322644,
+    "eta2_year_within_glacier": 0.3760579558927455,
+    "probe_acc": {
+      "season (4)": 1.0,
+      "geographic cluster (6)": 0.7593062605752962,
+      "glacier size (area terciles)": 0.45981387478849406,
+      "latitude (terciles)": 0.7191201353637902,
+      "year": 1.0
+    }
+  }
+}
