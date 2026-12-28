@@ -41,3 +41,7 @@ src/artifacts/eval/*.zip
 pipelines/event_labeling/cache/
 # Manifest backups written by fetch_processing_baselines.py
 src/artifacts/manifests/*.bak
+
+# large-scale label runs (GBs of figures; summaries are committed separately)
+pipelines/event_labeling/output/batch_*/
+pipelines/event_labeling/output/pilot_*/
