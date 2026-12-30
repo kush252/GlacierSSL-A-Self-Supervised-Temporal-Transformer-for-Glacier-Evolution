@@ -374,6 +374,58 @@ Results in `src/artifacts/eval/kaggle_final/` (epoch 14 was not attached, so not
   The run-1 per-step log was not attached, so the two sides cannot be compared.
 - LR is warmup then constant (0.0002 on Kaggle); there is no cosine decay.
 
+### 2026-12-28: scaling the event labels (7 → 670 glaciers)
+- State before: `pipelines/event_labeling/output/run_final` had 7 glaciers / 28 windows
+  (Retreat 12, Ambiguous 8, Stable 5, Insufficient 2, Fragmentation 1; tier A only 2).
+- Timing pilot (4 new test glaciers, `output/pilot_timing`): ~3.3 min per glacier
+  (download-bound). 6 of 16 windows were Ambiguous (opposite significant votes): watch this rate.
+- New `pipelines/event_labeling/run_batch.py`: resumable (per-glacier DONE/FAILED; rerun to
+  resume), zone-stratified sampling, per-glacier seeded windows (full record + 3 random),
+  `--prune-cache` (cache −87 %), label-stratified blind review sample.
+- Running: `output/batch_v1`, all 370 test glaciers, then 300 train glaciers (zone-stratified:
+  Alps 214, Caucasus 86). Logs: `output/batch_v1_test.log`, `output/batch_v1_train.log`.
+  Resume after any stop with the same command:
+  `../../venv/Scripts/python.exe run_batch.py --run output/batch_v1 --split test --prune-cache`
+  (then `--split train --limit 300`).
+- Next: GLIMS validation summary; blind review of ~150 windows by 2 reviewers (Cohen's κ);
+  optionally WGMS front variations as a 4th evidence family; then the frozen-embedding
+  event probe (student vs raw pixels, random, Prithvi).
+
+### 2026-12-30: labelling robustness fixes + the event probe built (not yet run)
+- **Connection drops** were the only cause of failures: 218 failed glaciers, all `getaddrinfo
+  failed` / `Max retries exceeded` (plus 1 server read error), in runs of 18–61 consecutive
+  glaciers at 10 s each. `run_batch.py` now waits for `planetarycomputer.microsoft.com` to
+  be reachable again (up to `--net-wait-hours 6`) and retries the glacier (`--net-retries 3`).
+- **Silent partial downloads** (found while reading `acquire.py`): a scene that fails to
+  download is recorded as `fetch_error` and the glacier goes on, so 9 "done" glaciers had been
+  labelled from part of their imagery (up to 63 of ~65 scenes missing). Now a glacier with
+  fetch errors raises `IncompleteDownload` (treated as a network error -> wait + retry); only
+  the last retry accepts them, flagged `fetch_errors(n)` on every window.
+  `--redo-incomplete` sends already-finished glaciers with fetch errors back for redo.
+- **Low outline coverage** (window QC, decided before any probe result): 17 % of windows
+  (392 of 2264 at the time) come from glaciers whose S2 ice mask sees < 20 % of the GLIMS
+  outline (debris cover / ice already gone). Their labels are 42 % Stable and hold 30 of the
+  110 Advance windows, i.e. mostly noise. The label export stores each window's median
+  `outline_coverage`; the probe drops windows < 0.2 by default (`--min-coverage`).
+- `pipelines/event_labeling/progress.py`: live progress display (read-only).
+- **Event probe** `src/scripts/eval_events.py` (+ `notebooks/kaggle_eval_events.ipynb`,
+  `tests/test_eval_events.py`):
+  - `--stage labels` exports `src/artifacts/labels/events_v1.jsonl` (committed, so the Kaggle
+    clone has it). `--stage extract` (GPU): each window [y0, y1] = the SSL timesteps of
+    those years (usable only, as the training mask; T = 8..36, variable), frozen
+    student / teacher / random / pretrained. `--stage probe` (CPU).
+  - Views: `ts_diff` (annual-mean timestamp_out, last minus first usable year: the
+    4-season annual mean cancels the seasonal cycle; **primary, fixed in advance**), `seq`,
+    `ts_mean`, `vis_diff` (pre-TET, so `ts_diff − vis_diff` = what the TET adds). Controls:
+    raw-pixel thumbnails (`pix_diff`, `pix_stats`) and metadata only (window length; + area,
+    lat, lon), which catches "longer windows retreat more".
+  - Tasks: 4-class event (Retreat / Stable / Advance / Fragmentation; Disappearance too rare),
+    Retreat vs Stable AUROC, relative area-change regression. Train-split glaciers -> test-
+    split glaciers; tiers A+B (C also reported); glacier-level bootstrap CIs, paired
+    deltas vs the student primary; breakdowns by window length, zone, full/sub window.
+  - Smoke-tested on CPU (step 1344, 6 glaciers, ~2 min per glacier per model on CPU) and on
+    synthetic features; unit tests check it recovers a planted signal and not noise.
+
 ---
 
 ## 4. Git history rewrite (2026-11-10)

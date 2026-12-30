@@ -44,6 +44,47 @@ from glacier_gt.pipeline import build_glacier  # noqa: E402
 from glacier_gt.review import build_review_sheet  # noqa: E402
 
 TIER_RANK = {"A": 0, "B": 1, "C": 2, "-": 3}
+NET_HOST = "planetarycomputer.microsoft.com"
+# substrings of the errors a dropped / flaky connection produces (requests, urllib3, rasterio
+# over HTTP, pystac-client); anything else is a real failure and is recorded at once
+NET_MARKERS = ("getaddrinfo", "NameResolutionError", "Max retries exceeded", "ConnectionError",
+               "Connection aborted", "Connection reset", "RemoteDisconnected", "timed out",
+               "Temporary failure in name resolution", "Reading the request", "CURL error",
+               "HTTP response code: 5", "incomplete download")
+
+
+def is_network_error(e: BaseException) -> bool:
+    seen = set()
+    while e is not None and id(e) not in seen:
+        seen.add(id(e))
+        text = f"{type(e).__name__}: {e}"
+        if any(m in text for m in NET_MARKERS):
+            return True
+        e = e.__cause__ or e.__context__
+    return False
+
+
+def internet_up(host: str = NET_HOST, timeout: float = 5.0) -> bool:
+    import socket
+    try:
+        with socket.create_connection((host, 443), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def wait_for_internet(max_hours: float, every: float = 30.0) -> bool:
+    """Block until the imagery server is reachable again (True) or max_hours pass (False)."""
+    t0 = time.time()
+    if internet_up():
+        return True
+    print(f"  connection down; waiting for {NET_HOST} (up to {max_hours:g} h) ...", flush=True)
+    while time.time() - t0 < 3600 * max_hours:
+        time.sleep(every)
+        if internet_up():
+            print(f"  connection back after {(time.time() - t0) / 60:.0f} min", flush=True)
+            return True
+    return False
 
 
 def zone(lon: float) -> str:
@@ -83,15 +124,28 @@ def prune_cache(gt) -> int:
     return freed
 
 
-def do_glacier(gid: str, cfg, root: Path, n_windows: int, seed: int, prune: bool) -> dict:
+class IncompleteDownload(RuntimeError):
+    """Some candidate scenes failed to download (acquire.py records these per scene and goes
+    on, so without this check a glacier labelled during a connection drop would silently be
+    labelled from a fraction of its imagery)."""
+
+
+def do_glacier(gid: str, cfg, root: Path, n_windows: int, seed: int, prune: bool,
+               allow_fetch_errors: bool = False) -> dict:
     gdir = root / "glaciers" / gid
     gt = build_glacier(gid, cfg)
+    n_fetch = sum(m.status == "fetch_error" for m in gt.measurements)
+    if n_fetch and not allow_fetch_errors:
+        raise IncompleteDownload(f"incomplete download: {n_fetch}/{len(gt.measurements)} "
+                                 f"scenes failed to fetch (connection)")
     gt.save(gdir)
     rng = np.random.default_rng(glacier_seed(gid, seed))
     recs = []
     for i, (y0, y1) in enumerate(sample_windows(gt.years, n_windows, rng)):
         rec = gt.label(y0, y1)
         rec["window_kind"] = "full" if i == 0 else "sub"   # sample_windows puts the full record first
+        if n_fetch:
+            rec.setdefault("flags", []).append(f"fetch_errors({n_fetch})")
         rec["figure"] = window_figure(gt.info, gt.epochs, gt.masks, gt.regions, rec,
                                       gdir / f"fig_{y0}_{y1}")
         recs.append(rec)
@@ -104,7 +158,8 @@ def do_glacier(gid: str, cfg, root: Path, n_windows: int, seed: int, prune: bool
     (gdir / "epochs.json").write_text(json.dumps(epochs, default=float), encoding="utf-8")
     freed = prune_cache(gt) if prune else 0
     return {"windows": len(recs), "labels": [r["primary_label"] for r in recs],
-            "tiers": [r["auto_tier"] for r in recs], "freed_mb": round(freed / 1e6, 1)}
+            "tiers": [r["auto_tier"] for r in recs], "freed_mb": round(freed / 1e6, 1),
+            "fetch_errors": n_fetch}
 
 
 def write_csv(path: Path, rows: list[dict]) -> None:
@@ -186,6 +241,13 @@ def main() -> None:
     ap.add_argument("--max-hours", type=float, default=None, help="stop starting new glaciers after this")
     ap.add_argument("--finalize", action="store_true", help="only rebuild combined outputs")
     ap.add_argument("--review-sample", type=int, default=150)
+    ap.add_argument("--redo-incomplete", action="store_true",
+                    help="re-run finished glaciers whose saved candidates include fetch errors "
+                         "(implies --retry-failed)")
+    ap.add_argument("--net-retries", type=int, default=3,
+                    help="on a network error, wait for the connection and retry this often")
+    ap.add_argument("--net-wait-hours", type=float, default=6.0,
+                    help="longest to wait for the connection before recording the failure")
     args = ap.parse_args()
     cfg = load_config(args.config)
     root = Path(args.run)
@@ -195,6 +257,21 @@ def main() -> None:
         return
 
     gids = args.glims_id or pick(cfg, args.split, args.limit, args.seed)
+    if args.redo_incomplete:
+        # glaciers finished before the download check existed may have missing scenes
+        n = 0
+        for g in gids:
+            gdir = root / "glaciers" / g
+            if (gdir / "DONE").exists() and (gdir / "ground_truth.json").exists():
+                cands = json.loads((gdir / "ground_truth.json").read_text())["candidates"]
+                bad = sum(c.get("status") == "fetch_error" for c in cands)
+                if bad:
+                    (gdir / "DONE").unlink()
+                    (gdir / "FAILED").write_text(f"IncompleteDownload: incomplete download: "
+                                                 f"{bad}/{len(cands)} scenes (found later)\n")
+                    n += 1
+        print(f"--redo-incomplete: {n} finished glaciers had missing scenes -> redo", flush=True)
+        args.retry_failed = True
     todo = [g for g in gids if not (root / "glaciers" / g / "DONE").exists()
             and (args.retry_failed or not (root / "glaciers" / g / "FAILED").exists())]
     print(f"run {root}: {len(gids)} glaciers selected, {len(gids) - len(todo)} already done/failed, "
@@ -210,13 +287,25 @@ def main() -> None:
         gdir.mkdir(parents=True, exist_ok=True)
         (gdir / "FAILED").unlink(missing_ok=True)
         t0 = time.time()
-        try:
-            info = do_glacier(gid, cfg, root, args.windows, args.seed, args.prune_cache)
-            (gdir / "DONE").write_text("ok")
-            status = "done"
-        except Exception as e:  # keep going; record the failure
-            (gdir / "FAILED").write_text(f"{type(e).__name__}: {e}\n\n{traceback.format_exc()}")
-            info, status = {"error": f"{type(e).__name__}: {e}"}, "failed"
+        for attempt in range(args.net_retries + 1):
+            try:
+                # last attempt: accept a few unfetchable scenes (flagged) rather than fail
+                info = do_glacier(gid, cfg, root, args.windows, args.seed, args.prune_cache,
+                                  allow_fetch_errors=attempt == args.net_retries)
+                (gdir / "DONE").write_text("ok")
+                status = "done"
+                break
+            except Exception as e:  # keep going; record the failure
+                (gdir / "FAILED").write_text(f"{type(e).__name__}: {e}\n\n{traceback.format_exc()}")
+                info, status = {"error": f"{type(e).__name__}: {e}"}, "failed"
+                # a dropped connection is not the glacier's fault: wait for it, then retry
+                # (scenes already downloaded stay cached, so a retry resumes, not restarts)
+                if (attempt < args.net_retries and is_network_error(e)
+                        and wait_for_internet(args.net_wait_hours)):
+                    print(f"  {gid}: network error, retry {attempt + 1}/{args.net_retries}",
+                          flush=True)
+                    continue
+                break
         dt = time.time() - t0
         times.append(dt)
         log.write(json.dumps({"glims_id": gid, "status": status, "seconds": round(dt, 1), **info}) + "\n")
