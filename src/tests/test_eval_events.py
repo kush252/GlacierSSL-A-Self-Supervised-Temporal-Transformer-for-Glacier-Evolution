@@ -126,3 +126,23 @@ def test_probe_drops_low_coverage_windows(tmp_path):
     full = sum(1 for r in blob["rows"] if r["split"] == "test" and r["label"] != "Ambiguous")
     ev_res = next(r for r in s["results"] if r["task"] == "event" and r["tiers"] == "AB")
     assert ev_res["n_test"] < full
+
+
+def test_probe_scores_human_consensus_labels(tmp_path):
+    blob = synthetic_blob()
+    torch.save(blob, tmp_path / "event_features.pt")
+    rev = tmp_path / "ground_truth_final.jsonl"
+    with open(rev, "w") as f:
+        for r in blob["rows"]:
+            if r["split"] == "test" and r["label"] != "Ambiguous":
+                f.write(json.dumps({"window_id": r["window_id"], "reviews": {
+                    "A": {"label": r["label"]}, "B": {"label": r["label"]}}}) + "\n")
+        f.write(json.dumps({"window_id": "g1_w0", "reviews": {
+            "A": {"label": "Retreat"}, "B": {"label": "Stable"}}}) + "\n")   # no consensus
+    args = Namespace(tiers="A,B", min_class=5, Cs="1", n_boot=20, seed=0, min_coverage=0.2,
+                     reviewed=str(rev))
+    s = ev.probe(tmp_path / "event_features.pt", tmp_path, args)
+    r = next(x for x in s["results"] if x["task"] == "event" and x["tiers"] == "AB"
+             and x["features"] == "student:ts_diff")
+    assert r["human"]["n"] > 50 and r["human"]["macro_f1"] > 0.8
+    assert "human-reviewed" in (tmp_path / "REPORT.md").read_text(encoding="utf-8")

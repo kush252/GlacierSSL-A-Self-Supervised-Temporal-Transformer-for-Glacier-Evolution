@@ -28,6 +28,7 @@ import json
 import sys
 import time
 import traceback
+from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 
@@ -172,8 +173,20 @@ def write_csv(path: Path, rows: list[dict]) -> None:
         w.writerows(rows)
 
 
-def finalize(root: Path, cfg, review_sample: int, seed: int) -> None:
-    """Combine per-glacier outputs; gallery and blind review sheet on a stratified sample."""
+def window_coverage(rec: dict, epochs_by_gid: dict) -> float | None:
+    """Median S2 outline coverage over the window's usable epochs (None: no usable epoch)."""
+    cov = [float(e.get("outline_coverage") or 0.0) for e in epochs_by_gid.get(rec["glims_id"], [])
+           if e.get("status") == "ok" and rec["start_year"] <= int(e["year"]) <= rec["end_year"]]
+    return float(np.median(cov)) if cov else None
+
+
+def finalize(root: Path, cfg, review_sample: int, seed: int, review_split: str | None = "test",
+             review_min_coverage: float = 0.2) -> None:
+    """Combine per-glacier outputs; gallery and blind review sheet on a stratified sample.
+
+    The review sample is drawn from ``review_split`` (default test: the human labels then
+    form a verified TEST set) and skips windows whose ice the S2 mask barely sees (outline
+    coverage < ``review_min_coverage``), the same QC the downstream probe applies."""
     done = sorted(p.parent for p in (root / "glaciers").glob("*/DONE"))
     failed = sorted(p.parent.name for p in (root / "glaciers").glob("*/FAILED"))
     recs, epochs, val = [], [], []
@@ -189,17 +202,22 @@ def finalize(root: Path, cfg, review_sample: int, seed: int) -> None:
 
     # Review sample: stratified by label so rare classes are not drowned by Retreat/Stable.
     rng = np.random.default_rng(seed)
+    ep_by: dict[str, list[dict]] = {}
+    for e in epochs:
+        ep_by.setdefault(e["glims_id"], []).append(e)
+    pool = [r for r in recs if (review_split is None or r["split"] == review_split)
+            and (window_coverage(r, ep_by) or 0.0) >= review_min_coverage]
     by_label: dict[str, list[dict]] = {}
-    for r in recs:
+    for r in pool:
         by_label.setdefault(r["primary_label"], []).append(r)
     sample = []
-    if recs and review_sample:
+    if pool and review_sample:
         per = max(1, review_sample // max(1, len(by_label)))
         for lab, rs in sorted(by_label.items()):
             idx = rng.choice(len(rs), size=min(per, len(rs)), replace=False)
             sample += [rs[i] for i in sorted(idx)]
         if len(sample) < review_sample:      # top up proportionally from what is left
-            rest = [r for r in recs if r not in sample]
+            rest = [r for r in pool if r not in sample]
             idx = rng.choice(len(rest), size=min(review_sample - len(sample), len(rest)), replace=False)
             sample += [rest[i] for i in sorted(idx)]
         # The sheets link figures by path relative to their own folder, so they live in root.
@@ -222,6 +240,9 @@ def finalize(root: Path, cfg, review_sample: int, seed: int) -> None:
         "glims_validation": {"n": len(val), "median_iou": float(np.median(
             [v["iou"] for v in val if v["iou"] is not None])) if val else None},
         "review_sample": len(sample),
+        "review_pool": {"split": review_split, "min_coverage": review_min_coverage,
+                        "n": len(pool),
+                        "labels": dict(sorted(Counter(r["primary_label"] for r in sample).items()))},
     }
     (root / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     print(json.dumps(summary, indent=1))
@@ -241,6 +262,8 @@ def main() -> None:
     ap.add_argument("--max-hours", type=float, default=None, help="stop starting new glaciers after this")
     ap.add_argument("--finalize", action="store_true", help="only rebuild combined outputs")
     ap.add_argument("--review-sample", type=int, default=150)
+    ap.add_argument("--review-split", default="test", help="'test', 'train' or 'all'")
+    ap.add_argument("--review-min-coverage", type=float, default=0.2)
     ap.add_argument("--redo-incomplete", action="store_true",
                     help="re-run finished glaciers whose saved candidates include fetch errors "
                          "(implies --retry-failed)")
@@ -253,7 +276,9 @@ def main() -> None:
     root = Path(args.run)
     (root / "glaciers").mkdir(parents=True, exist_ok=True)
     if args.finalize:
-        finalize(root, cfg, args.review_sample, args.seed)
+        finalize(root, cfg, args.review_sample, args.seed,
+                 None if args.review_split == 'all' else args.review_split,
+                 args.review_min_coverage)
         return
 
     gids = args.glims_id or pick(cfg, args.split, args.limit, args.seed)
@@ -314,7 +339,9 @@ def main() -> None:
         print(f"[{k + 1}/{len(todo)}] {gid} {status} in {dt:.0f}s | "
               f"{info.get('labels', info.get('error'))} | ETA {eta:.1f} h", flush=True)
     log.close()
-    finalize(root, cfg, args.review_sample, args.seed)
+    finalize(root, cfg, args.review_sample, args.seed,
+                 None if args.review_split == 'all' else args.review_split,
+                 args.review_min_coverage)
 
 
 if __name__ == "__main__":

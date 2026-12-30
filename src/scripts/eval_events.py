@@ -114,6 +114,20 @@ def export_labels(batch_run: Path, out: Path) -> list[dict]:
     return rows
 
 
+def load_human(path: Path) -> dict[str, str]:
+    """window_id -> reviewer consensus label (windows where every reviewer agreed)."""
+    out = {}
+    for line in open(path, encoding="utf-8"):
+        if not line.strip():
+            continue
+        r = json.loads(line)
+        labs = {v.get("label") for v in (r.get("reviews") or {}).values()}
+        if len(labs) == 1:
+            out[r["window_id"]] = labs.pop()
+    print(f"human consensus labels: {len(out)} windows")
+    return out
+
+
 def load_labels(path: Path) -> list[dict]:
     return [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
 
@@ -362,6 +376,7 @@ def probe(features_path: Path, out_dir: Path, args) -> dict:
 
     blob = torch.load(features_path, weights_only=False)
     rows = blob["rows"]
+    human = load_human(Path(args.reviewed)) if getattr(args, "reviewed", None) else {}
     info = blob["info"]
     views = {}
     for name, d in blob["feats"].items():
@@ -474,6 +489,20 @@ def probe(features_path: Path, out_dir: Path, args) -> dict:
                                     sub[cname] = {"n": int(mm.sum()), **class_metrics(
                                         yt[mm], p[mm], keep)}
                             score[key] = sub
+                        if human:
+                            # same fitted probe, scored on human consensus labels: every
+                            # reviewed test window passing QC, whatever its auto tier/label
+                            wid = np.array([r["window_id"] for r in rows])
+                            hm = (split == "test") & qc & np.array(
+                                [human.get(w) in keep for w in wid])
+                            if hm.sum() >= 10:
+                                yh = np.array([human[w] for w in wid[hm]])
+                                ph = mdl.predict(X[hm])
+                                hs = class_metrics(yh, ph, keep)
+                                hs["macro_f1_ci"] = ci([class_metrics(yh[b], ph[b], keep)[
+                                    "macro_f1"] for b in boot_idx(gid[hm], args.n_boot,
+                                                                  args.seed)])
+                                score["human"] = {"n": int(hm.sum()), **hs}
                 preds[(task, tname, vname)] = p
                 res = {"task": task, "tiers": tname, "features": vname,
                        "n_train": int(tr.sum()), "n_test": int(te.sum()),
@@ -583,6 +612,16 @@ def write_report(s: dict, path: Path) -> None:
                         L.append(f"| {key[3:]}={c} | {v['n']} | {v['macro_f1']:.3f} | "
                                  f"{v['bal_acc']:.3f} |")
                 L.append("")
+    hum = [r for r in R if r["task"] == "event" and "human" in r]
+    if hum:
+        L += ["## Event classification scored on human-reviewed test windows", "",
+              "Same probes, targets = reviewer consensus (windows where all reviewers agree).",
+              "", "| features | tiers | n | macro-F1 | bAcc |", "|---|---|---|---|---|"]
+        for r in hum:
+            h = r["human"]
+            L.append(f"| `{r['features']}` | {r['tiers']} | {h['n']} | "
+                     f"{fmt(h['macro_f1'], h.get('macro_f1_ci'))} | {h['bal_acc']:.3f} |")
+        L.append("")
     L += ["## How to read this", "",
           "- `meta:*` rows use no imagery (window length, + log area / lat / lon). Any "
           "image feature must beat them to show it sees the glacier change.",
@@ -615,6 +654,9 @@ def main() -> None:
     ap.add_argument("--out-root", default=None)
     ap.add_argument("--name", default=None)
     ap.add_argument("--tiers", default="A,B")
+    ap.add_argument("--reviewed", default=None,
+                    help="[probe] ground_truth_final.jsonl from run_labeling.py "
+                         "--merge-reviews: also score on human consensus labels")
     ap.add_argument("--min-coverage", type=float, default=0.2,
                     help="drop windows whose median S2 outline coverage is below this")
     ap.add_argument("--min-class", type=int, default=15,
