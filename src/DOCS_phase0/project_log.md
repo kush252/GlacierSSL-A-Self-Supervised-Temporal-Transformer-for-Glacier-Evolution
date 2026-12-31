@@ -425,6 +425,28 @@ Results in `src/artifacts/eval/kaggle_final/` (epoch 14 was not attached, so not
     deltas vs the student primary; breakdowns by window length, zone, full/sub window.
   - Smoke-tested on CPU (step 1344, 6 glaciers, ~2 min per glacier per model on CPU) and on
     synthetic features; unit tests check it recovers a planted signal and not noise.
+  - `--reviewed ground_truth_final.jsonl` also scores the fitted probes on reviewer-consensus
+    labels. The review sample (`finalize`) is now drawn from QC-passing TEST windows only.
+
+### 2026-12-31: event labels complete (`batch_v1`, 670 glaciers, 2680 windows)
+- All 370 test + 300 train glaciers done, 0 failed. Overnight outages of > 6 h and ~3 h were
+  ridden out by the wait-and-retry logic (one glacier exceeded the 6 h limit; retried after).
+  16 windows (4 glaciers) carry `fetch_errors(n)` (1–3 scenes of ~65 unfetchable).
+  Fixed: a glacier that succeeded on a retry kept its stale FAILED marker.
+- Labels (all tiers): Stable 778, Retreat 688, Ambiguous 560 (21 %), Fragmentation 433,
+  Advance 113, Insufficient 90, Disappearance 18. Tiers A 470, B 1338, C 782.
+  Full-record (2016–2024) windows: Retreat 268, Fragmentation 149, Stable 137, Ambiguous 90.
+- GLIMS outline validation: n = 465, median IoU 0.683.
+- Probe input after coverage QC (2215 of 2680 windows) and tiers A+B:
+  train (244 glaciers) Retreat 218, Stable 196, Fragmentation 195, Advance 34;
+  test (324 glaciers) Stable 391, Retreat 268, Fragmentation 189, Advance 21, Disappearance 2
+  (Disappearance not scored).
+- Exported to `src/artifacts/labels/events_v1.jsonl` (committed). Review sheet:
+  `pipelines/event_labeling/output/batch_v1/review_blind.html`, 150 test windows,
+  label-stratified (~25 per class incl. Ambiguous / Insufficient).
+- Next: Kaggle `notebooks/kaggle_eval_events.ipynb` on step 6720; blind review by 2 people,
+  then `run_labeling.py --run output/batch_v1 --merge-reviews ...` and the probe with
+  `--reviewed`.
 
 ---
 

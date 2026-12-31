@@ -318,6 +318,7 @@ def main() -> None:
                 info = do_glacier(gid, cfg, root, args.windows, args.seed, args.prune_cache,
                                   allow_fetch_errors=attempt == args.net_retries)
                 (gdir / "DONE").write_text("ok")
+                (gdir / "FAILED").unlink(missing_ok=True)   # left by an earlier attempt
                 status = "done"
                 break
             except Exception as e:  # keep going; record the failure
